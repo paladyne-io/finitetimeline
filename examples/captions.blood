@@ -1,0 +1,47 @@
+/// Reads finiteTimeline captions in a Bloodshot film. Copy this file into your film's folder,
+/// change the namespace, load the captions once, and call `draw_captions` last in your painter.
+/// Set FILM_CAPTIONS to a file with an empty list to render a caption-free preview copy.
+namespace bloodshot.your_film
+
+@derive(std.Json)
+pub struct Caption {
+    pub id: str
+    pub text: str
+    pub from_ms: u64
+    pub to_ms: u64
+    pub x: f32
+    pub y: f32
+    pub size: f32
+    pub weight: u32
+    pub ink: Vec<u8>
+    /// "left", "center" or "right": which part of the text sits at x.
+    pub align: str
+}
+
+@derive(std.Json)
+priv struct CaptionFile { width: f32, height: f32, captions: Vec<Caption> }
+
+pub fn load_captions(default_path: str) -> Vec<Caption> needs { std.sys.Fs, std.sys.Env } fails { bloodshot.Error } {
+    let path = std.sys.Env.var("FILM_CAPTIONS") ?? default_path
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail bloodshot.Error { kind: bloodshot.ErrorKind.Io, detail: "cannot read $path" } }
+    let file = try { std.json.decode<CaptionFile>(text)? } catch { _ => fail bloodshot.Error { kind: bloodshot.ErrorKind.Io, detail: "bad captions in $path" } }
+    file.captions
+}
+
+pub fn draw_captions(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, captions: Vec<Caption>, t: u64) {
+    for i in 0..captions.len() {
+        let c = captions[i]
+        let from = bloodshot.ms(c.from_ms)
+        let to = bloodshot.ms(c.to_ms)
+        if t < from || t >= to || c.text.trim().len == 0 || c.ink.len() < 3 { continue }
+        let alpha = bloodshot.ramp(t, from, bloodshot.ms(320)) * (1.0 - bloodshot.ramp(t, to - bloodshot.ms(240), bloodshot.ms(240)))
+        if alpha < 0.01 { continue }
+        let face = if c.weight >= 700 { ui.FACE_BOLD } else if c.weight >= 600 { ui.FACE_SEMIBOLD } else if c.weight >= 500 { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }
+        let shift: f32 = if c.align == "center" { 0.5 } else if c.align == "right" { 1.0 } else { 0.0 }
+        let x = c.x - bloodshot.measure_text_tracked(c.text, c.size, face, -0.02) * shift
+        let style = bloodshot.TypeStyle.new(c.size, face, ui.Color.srgb(c.ink[0], c.ink[1], c.ink[2], 1.0)).tracking(-0.02)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: alpha })
+        stage.type_line(mut v, c.id, c.text, x, c.y, style)
+        stage.layer_end(v)
+    }
+}

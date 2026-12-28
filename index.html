@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>finiteTimeline</title>
+<style>
+  /* Neutral greys, so the page does not tint how the film's colours look. */
+  :root {
+    color-scheme: dark;
+    --bg: #161616; --raised: #212121; --line: #3a3a3a; --field: #0f0f0f;
+    --ink: #f0f0f0; --quiet: #ababab;
+    --play: #6db8f2; --change: #f5b83d; --keep: #6fd08c; --bad: #ff9a8a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+  main { display: grid; gap: 20px 28px; padding: 16px; max-width: 1680px; margin: 0 auto; }
+  main > * { min-width: 0; }
+  @media (min-width: 1000px) {
+    /* The picture gives up height so the note box and Save button stay on screen. */
+    main { grid-template-columns: minmax(0, max(520px, calc((100vh - 432px) * 16 / 9))) minmax(300px, 1fr); padding: 24px 28px; }
+    #side { max-width: 560px; max-height: calc(100vh - 48px); overflow-y: auto; position: sticky; top: 24px; }
+  }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }
+  h2 { font-size: 20px; margin: 0; }
+  button, textarea { font: inherit; color: inherit; }
+  button { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--quiet); }
+  :focus-visible { outline: 2px solid var(--play); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .quiet { color: var(--quiet); }
+
+  #stage { position: relative; background: #000; cursor: crosshair; overflow: hidden; }
+  video { display: block; width: 100%; height: 100%; }
+  /* Captions use the film's own 960 by 540 layout, scaled to the picture. */
+  #stage { container-type: inline-size; }
+  .caption { position: absolute; margin: 0; padding: 0 .2em; line-height: 1.2; letter-spacing: -.02em; white-space: pre; cursor: grab; border-radius: 3px; min-width: 1em; touch-action: none; user-select: none; }
+  .caption:active { cursor: grabbing; }
+  .caption[contenteditable=plaintext-only] { cursor: text; user-select: text; }
+  .caption.chosen { outline: 1px dashed currentColor; outline-offset: 2px; }
+  #guide { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--play); pointer-events: none; }
+  .caption:empty::before { content: 'Add a caption'; opacity: .6; }
+  .caption:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
+  .caption:focus { outline: 2px solid var(--play); outline-offset: 2px; }
+  .pin { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--c); background: #000a; color: #fff; font-size: 13px; line-height: 22px; text-align: center; pointer-events: none; }
+  #draft { border-style: dashed; }
+
+  #controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+  .icon { display: grid; place-items: center; width: 44px; height: 38px; padding: 0; }
+  #aligns { display: flex; gap: 8px; margin-left: 12px; }
+  .icon:disabled { opacity: .4; cursor: default; border-color: var(--line); }
+  .icon[aria-pressed=true] { border-color: var(--play); color: var(--play); }
+  .icon svg { width: 20px; height: 20px; fill: currentColor; }
+  #where { margin-left: auto; text-align: right; }
+
+  #strip { position: relative; padding-top: 16px; touch-action: none; cursor: pointer; }
+  #scenes { display: flex; gap: 2px; height: 66px; }
+  .scene { min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--raised) center / cover; display: flex; align-items: flex-end; pointer-events: none; }
+  .scene span { width: 100%; padding: 14px 4px 3px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(#0000, #000d); }
+  .scene.on { box-shadow: inset 0 0 0 2px var(--play); }
+  #head { position: absolute; top: 8px; bottom: 0; width: 2px; margin-left: -1px; background: var(--play); pointer-events: none; }
+  .tick { position: absolute; top: 0; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: var(--c); }
+  .tick.done { opacity: .4; }
+
+  form { margin-top: 20px; }
+  form label.title { display: block; margin-bottom: 6px; font-weight: 600; }
+  textarea { width: 100%; min-height: 84px; padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  textarea::placeholder { color: var(--quiet); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 10px; }
+  .row label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+  input { width: 17px; height: 17px; margin: 0; accent-color: var(--play); }
+  #save { margin-left: auto; background: var(--play); border-color: var(--play); color: #08131c; font-weight: 600; }
+  #message { min-height: 24px; margin: 8px 0 0; }
+  #message.bad { color: var(--bad); }
+  #message button { padding: 1px 8px; margin-left: 8px; }
+
+  #notes { list-style: none; margin: 14px 0 0; padding: 0; }
+  #notes li { padding: 12px 0; border-top: 1px solid var(--line); }
+  .jump { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .jump:hover .text { text-decoration: underline; text-underline-offset: 3px; }
+  .meta { display: block; font-size: 14px; color: var(--quiet); }
+  .meta b { color: var(--c); font-weight: 600; }
+  .text { display: block; margin-top: 3px; white-space: pre-wrap; }
+  .done .text { color: var(--quiet); }
+  .answer { margin: 6px 0 0; padding-left: 12px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+  .acts { display: flex; gap: 8px; margin-top: 8px; }
+  .acts button { font-size: 14px; padding: 3px 9px; }
+  .change { --c: var(--change); } .keep { --c: var(--keep); }
+</style>
+</head>
+<body>
+<main>
+  <section aria-label="Film">
+    <h1 id="name">Loading the film</h1>
+    <div id="stage">
+      <video id="video" preload="auto" playsinline></video>
+      <div id="guide" hidden></div>
+      <div id="captions"></div>
+      <div id="pins"></div>
+      <div id="draft" class="pin" hidden></div>
+    </div>
+    <div id="controls">
+      <button id="play" type="button" class="icon" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+      <button id="back" type="button" class="icon" aria-label="Back one frame" title="Back one frame (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L7 12zM4 5h2.5v14H4z"/></svg></button>
+      <button id="next" type="button" class="icon" aria-label="Forward one frame" title="Forward one frame (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l10-7zM17.500 5H20v14h-2.500z"/></svg></button>
+      <span id="aligns" role="group" aria-label="Caption alignment">
+        <button type="button" class="icon" data-align="left" aria-label="Align caption left" title="Align caption left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2h-16zM4 9h10v2h-10zM4 13h16v2h-16zM4 17h10v2h-10z"/></svg></button>
+        <button type="button" class="icon" data-align="center" aria-label="Align caption centre" title="Align caption centre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2h-16zM7 9h10v2h-10zM4 13h16v2h-16zM7 17h10v2h-10z"/></svg></button>
+        <button type="button" class="icon" data-align="right" aria-label="Align caption right" title="Align caption right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2h-16zM10 9h10v2h-10zM4 13h16v2h-16zM10 17h10v2h-10z"/></svg></button>
+      </span>
+      <span id="where" class="num"></span>
+    </div>
+    <div id="strip" role="slider" tabindex="0" aria-label="Position in the film" aria-valuemin="0">
+      <div id="scenes"></div><div id="ticks"></div><div id="head"></div>
+    </div>
+
+    <form id="form" class="change">
+      <label class="title num" for="text" id="target">Note</label>
+      <textarea id="text" maxlength="4000" placeholder="What should be different? For example: the hands should move more slowly here"></textarea>
+      <div class="row">
+        <label><input type="radio" name="kind" value="change" checked> Change this</label>
+        <label><input type="radio" name="kind" value="keep"> Keep this</label>
+        <label><input type="checkbox" id="whole"> <span>Applies to the whole scene</span></label>
+        <button id="save">Save note</button>
+      </div>
+      <p id="message" role="status" class="quiet"></p>
+    </form>
+  </section>
+
+  <section id="side" aria-labelledby="heading">
+    <h2 id="heading">Notes</h2>
+    <p id="help" class="quiet"></p>
+    <ol id="notes"></ol>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video');
+let film = null, spot = null, seen = '', chosen = null, editing = null, dragging = false;
+
+const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t * 10) / 10 % 60).toFixed(1).padStart(4, '0')}`;
+const sceneAt = t => film.scenes.findLast(s => t >= s.from) || film.scenes[0];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const place = (e, p) => { e.style.left = p.x * 100 + '%'; e.style.top = p.y * 100 + '%'; };
+
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch('/api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch { throw new Error('The review server is not running. Start it again, then retry.'); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function say(text, bad, undo) {
+  $('message').className = bad ? 'bad' : 'quiet';
+  $('message').replaceChildren(text);
+  if (undo) { const b = el('button', '', 'Undo'); b.type = 'button'; b.onclick = undo; $('message').append(b); }
+}
+
+async function refresh() {
+  const next = await api('review');
+  const key = JSON.stringify(next);
+  if (key === seen) return;
+  const reload = !film || film.version !== next.version;
+  seen = key; film = next;
+  if (reload) {
+    const t = video.currentTime;
+    video.src = '/film?v=' + film.version;
+    video.currentTime = t;
+    $('stage').style.aspectRatio = `${film.width} / ${film.height}`;
+    $('name').textContent = film.film;
+    document.title = film.film + ', finiteTimeline';
+  }
+  drawScenes(); drawCaptions(); drawNotes(); tick();
+}
+
+function drawScenes() {
+  $('strip').setAttribute('aria-valuemax', film.duration);
+  $('scenes').replaceChildren(...film.scenes.map((s, i) => {
+    const e = el('div', 'scene');
+    e.style.flex = `${s.to - s.from} 0 0`;
+    e.style.backgroundImage = `url(/thumb/${i}?v=${film.version}-${s.from}-${s.to})`;
+    e.title = s.name;
+    e.append(el('span', '', s.name));
+    return e;
+  }));
+}
+
+const SHIFT = { left: 0, center: .5, right: 1 };
+const captionBox = id => $('captions').querySelector(`[data-id="${CSS.escape(id)}"]`);
+
+function putCaption(e, c) {
+  const { width, height } = film.titles;
+  e.style.left = c.x / width * 100 + '%';
+  e.style.top = c.y / height * 100 + '%';
+  // The padding around the text gives it a larger target; .2em keeps the text itself in place.
+  e.style.transform = `translateX(calc(${-100 * SHIFT[c.align]}% + ${.4 * SHIFT[c.align] - .2}em))`;
+}
+
+function drawCaptions() {
+  // Leave the page alone while someone is working on a caption; the next refresh catches up.
+  if (editing || dragging) { seen = ''; return; }
+  const { width, captions } = film.titles;
+  const focused = document.activeElement?.dataset?.id;
+  $('captions').replaceChildren(...captions.map(c => {
+    const e = el('div', 'caption', c.text);
+    e.dataset.id = c.id;
+    e.tabIndex = 0;
+    e.setAttribute('role', 'button');
+    e.setAttribute('aria-label', `Caption: ${c.text || 'empty'}. Enter edits it, arrow keys move it.`);
+    e.title = 'Click to edit, drag to move';
+    Object.assign(e.style, {
+      fontSize: c.size / width * 100 + 'cqw', fontWeight: c.weight, color: `rgb(${c.ink})`,
+      textShadow: Math.min(...c.ink) > 150 ? '0 .06em .4em #000b' : 'none',
+    });
+    putCaption(e, c);
+    e.onpointerdown = ev => startDrag(ev, e, c);
+    e.onclick = ev => ev.stopPropagation();
+    e.onfocus = () => { video.pause(); choose(c.id); };
+    e.onblur = () => { if (editing === c.id) finishEdit(e, c); };
+    e.onkeydown = ev => captionKey(ev, e, c);
+    return e;
+  }));
+  if (focused) captionBox(focused)?.focus({ preventScroll: true });
+}
+
+function choose(id) { chosen = id; spot = null; tick(); }
+
+/* The caption the alignment buttons act on: the one picked, or the only one on screen. */
+function target() {
+  const shown = film.titles.captions.filter(c => !captionBox(c.id)?.hidden);
+  return shown.find(c => c.id === chosen) || (shown.length === 1 ? shown[0] : null);
+}
+
+function changeCaption(c, change, done) {
+  const before = Object.fromEntries(Object.keys(change).map(k => [k, c[k]]));
+  return run(async () => {
+    await api('caption', { id: c.id, ...change });
+    say(done + ' The finished film gets it at the next full render.', false,
+      () => run(async () => { await api('caption', { id: c.id, ...before }); say('Caption put back.'); }));
+  });
+}
+
+function startEdit(e, c, at) {
+  editing = c.id;
+  e.contentEditable = 'plaintext-only';
+  e.spellcheck = false;
+  e.focus({ preventScroll: true });
+  const caret = at && document.caretPositionFromPoint?.(at.x, at.y);
+  if (caret && e.contains(caret.offsetNode)) getSelection().collapse(caret.offsetNode, caret.offset);
+  else { getSelection().selectAllChildren(e); getSelection().collapseToEnd(); }
+}
+
+function finishEdit(e, c) {
+  editing = null;
+  e.contentEditable = 'false';
+  const text = e.textContent.trim();
+  e.textContent = c.text;
+  if (text !== c.text) { e.textContent = text; changeCaption(c, { text }, text ? 'Caption saved.' : 'Caption removed.'); }
+}
+
+function captionKey(ev, e, c) {
+  if (ev.metaKey || ev.ctrlKey) return;
+  if (editing) {
+    ev.stopPropagation();
+    if (ev.key === 'Escape') e.textContent = c.text;
+    if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); finishEdit(e, c); }
+    return;
+  }
+  const by = ev.shiftKey ? 10 : 1;
+  const move = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[ev.key];
+  if (move) { ev.preventDefault(); ev.stopPropagation(); changeCaption(c, { x: c.x + move[0], y: c.y + move[1] }, 'Caption moved.'); }
+  if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); startEdit(e, c); }
+}
+
+/* A press that moves is a drag; a press that stays put opens the text for editing. */
+function startDrag(ev, e, c) {
+  if (editing === c.id || ev.button) return;
+  ev.preventDefault();
+  e.focus({ preventScroll: true });
+  const { width, height } = film.titles, stage = $('stage').getBoundingClientRect(), box = e.getBoundingClientRect();
+  const toFilm = width / stage.width, wide = box.width * toFilm, tall = box.height * toFilm;
+  const to = { ...c };
+  let moved = false;
+  e.setPointerCapture(ev.pointerId);
+  e.onpointermove = m => {
+    const dx = m.clientX - ev.clientX, dy = m.clientY - ev.clientY;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = dragging = true;
+    const keep = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    to.x = keep(c.x + dx * toFilm, wide * SHIFT[c.align], width - wide * (1 - SHIFT[c.align]));
+    to.y = keep(c.y + dy * toFilm, 0, height - tall);
+    // Pull gently to the middle of the frame, so centring by eye is easy.
+    const middle = to.x + wide * (.5 - SHIFT[c.align]) - width / 2;
+    const snap = Math.abs(middle) < 6;
+    if (snap) to.x -= middle;
+    $('guide').hidden = !snap;
+    putCaption(e, to);
+  };
+  const stop = () => { e.onpointermove = e.onpointerup = e.onpointercancel = null; dragging = false; $('guide').hidden = true; };
+  e.onpointerup = u => {
+    stop();
+    if (moved) changeCaption(c, { x: to.x, y: to.y }, 'Caption moved.');
+    else startEdit(e, c, { x: u.clientX, y: u.clientY });
+  };
+  e.onpointercancel = () => { stop(); putCaption(e, c); };
+}
+
+function align(side) {
+  const c = target();
+  if (!c) return;
+  const e = captionBox(c.id);
+  if (editing === c.id) finishEdit(e, c);
+  const { width } = film.titles, margin = width / 15;
+  chosen = c.id;
+  changeCaption(c, { align: side, x: { left: margin, center: width / 2, right: width - margin }[side] }, 'Caption aligned.');
+}
+
+function drawNotes() {
+  const notes = [...film.notes].sort((a, b) => a.t - b.t);
+  const open = notes.filter(n => n.status !== 'done').length;
+  $('heading').textContent = notes.length ? `Notes, ${open} open` : 'Notes';
+  $('help').textContent = notes.length
+    ? 'Saved on this Mac. When you are ready, tell your AI assistant: “Act on my review notes.”'
+    : 'No notes yet. Pause the film, click the part of the picture you mean, and type what you want.';
+  $('notes').replaceChildren(...notes.map(n => {
+    const done = n.status === 'done';
+    const li = el('li', `${n.kind}${done ? ' done' : ''}`);
+    const jump = el('button', 'jump'); jump.type = 'button';
+    const meta = el('span', 'meta num');
+    meta.append(el('b', '', `${n.id}. ${n.kind === 'keep' ? 'Keep' : 'Change'}`),
+      ` at ${clock(n.t)}, ${n.scene}${n.scope === 'scene' ? ' (whole scene)' : ''}${done ? ', done' : ''}`);
+    jump.append(meta, el('span', 'text', n.text));
+    jump.onclick = () => seek((n.frame + .5) / film.fps);
+    li.append(jump);
+    if (n.reply) li.append(el('p', 'answer', 'Reply: ' + n.reply));
+    const acts = el('div', 'acts');
+    const flip = el('button', '', done ? 'Reopen' : 'Mark done'); flip.type = 'button';
+    flip.onclick = () => run(() => api('change', { id: n.id, status: done ? 'open' : 'done' }));
+    const gone = el('button', '', 'Remove'); gone.type = 'button';
+    gone.onclick = () => run(async () => {
+      await api('change', { id: n.id, status: null });
+      say('Note removed.', false, () => run(async () => { await api('add', n); say('Note restored.'); }));
+    });
+    acts.append(flip, gone); li.append(acts);
+    return li;
+  }));
+  $('ticks').replaceChildren(...notes.map(n => {
+    const b = el('button', `tick ${n.kind}${n.status === 'done' ? ' done' : ''}`);
+    b.type = 'button'; b.style.left = n.t / film.duration * 100 + '%';
+    b.title = n.text; b.setAttribute('aria-label', `Go to note ${n.id} at ${clock(n.t)}`);
+    b.onclick = () => seek((n.frame + .5) / film.fps);
+    return b;
+  }));
+}
+
+async function run(job) {
+  try { await job(); await refresh(); } catch (e) { say(e.message, true); }
+}
+
+function seek(t) {
+  video.pause();
+  video.currentTime = Math.min(Math.max(t, 0), film.duration - .5 / film.fps);
+}
+const step = n => seek((Math.floor(video.currentTime * film.fps + 1e-6) + n + .5) / film.fps);
+const toggle = () => video.paused ? video.play().catch(e => say('The film could not be played: ' + e.message, true)) : video.pause();
+
+/* Keeps the playhead, times and pins in step with the film. */
+let last = -1;
+function tick() {
+  if (!film) return;
+  const t = video.currentTime, scene = sceneAt(t);
+  $('where').textContent = `${clock(t)} of ${clock(film.duration)}, ${scene.name}`;
+  $('target').textContent = `${$('whole').checked ? 'Note on the whole scene' : spot ? 'Note on the marked spot' : 'Note'} at ${clock(t)}, ${scene.name}`;
+  $('head').style.left = t / film.duration * 100 + '%';
+  $('strip').setAttribute('aria-valuenow', t.toFixed(1));
+  $('strip').setAttribute('aria-valuetext', `${clock(t)}, ${scene.name}`);
+  [...$('scenes').children].forEach((e, i) => e.classList.toggle('on', film.scenes[i] === scene));
+  $('draft').hidden = !spot;
+  if (spot) place($('draft'), spot);
+  $('pins').replaceChildren(...film.notes.filter(n => n.spot && n.status !== 'done' && Math.abs(n.t - t) < .4).map(n => {
+    const p = el('div', 'pin ' + n.kind, n.id); place(p, n.spot); return p;
+  }));
+  [...$('captions').children].forEach((e, i) => {
+    const c = film.titles.captions[i], ms = t * 1000, ramp = x => Math.min(Math.max(x, 0), 1);
+    const show = editing === c.id ? 1 : ramp((ms - c.from_ms) / 320) * (1 - ramp((ms - c.to_ms + 240) / 240));
+    e.hidden = show < .01 || (!c.text && !video.paused);
+    e.style.opacity = show;
+    e.classList.toggle('chosen', chosen === c.id && video.paused);
+  });
+  const c = target();
+  document.querySelectorAll('[data-align]').forEach(b => {
+    b.disabled = !c;
+    b.setAttribute('aria-pressed', !!c && c.align === b.dataset.align);
+  });
+  last = t;
+}
+(function loop() {
+  if (film && video.currentTime !== last) {
+    // A mark belongs to one picture, so it goes when the film moves on.
+    if (last >= 0 && Math.abs(video.currentTime - last) > .001) spot = null;
+    tick();
+  }
+  requestAnimationFrame(loop);
+})();
+
+$('play').onclick = toggle;
+document.querySelectorAll('[data-align]').forEach(b => b.onclick = () => align(b.dataset.align));
+$('back').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+video.onplay = video.onpause = () => {
+  $('play').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+  $('play').querySelector('path').setAttribute('d', video.paused ? 'M7 4v16l13-8z' : 'M6 4h4.500v16H6zM13.500 4H18v16h-4.500z');
+};
+video.onerror = () => say('The film could not be loaded. Check that the review server is running.', true);
+
+$('stage').onclick = e => {
+  if (!film) return;
+  video.pause();
+  const r = $('stage').getBoundingClientRect();
+  const at = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  last = video.currentTime;
+  chosen = null; spot = at; tick();
+  $('text').focus({ preventScroll: true });
+};
+
+const strip = $('strip');
+const scrub = e => { const r = strip.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * film.duration); };
+strip.onpointerdown = e => { if (!film || e.target.classList.contains('tick')) return; strip.setPointerCapture(e.pointerId); scrub(e); };
+strip.onpointermove = e => { if (strip.hasPointerCapture(e.pointerId)) scrub(e); };
+
+$('text').onfocus = () => video.pause();
+$('whole').onchange = tick;
+$('form').onchange = () => $('draft').className = 'pin ' + new FormData($('form')).get('kind');
+$('draft').className = 'pin change';
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text) { say('Type what you want first.', true); $('text').focus(); return; }
+  run(async () => {
+    const note = await api('add', { text, kind: new FormData($('form')).get('kind'), scope: $('whole').checked ? 'scene' : 'moment', t: video.currentTime, spot });
+    $('form').reset(); $('form').onchange(); spot = null;
+    say(`Note ${note.id} saved.`);
+  });
+};
+$('text').onkeydown = e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('form').requestSubmit();
+  if (e.key === 'Escape') { spot = null; tick(); $('text').blur(); }
+};
+addEventListener('keydown', e => {
+  if (!film || e.metaKey || e.ctrlKey || e.altKey || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
+  if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
+  const act = { ' ': toggle, ArrowLeft: () => step(e.shiftKey ? -Math.round(film.fps) : -1), ArrowRight: () => step(e.shiftKey ? Math.round(film.fps) : 1), n: () => $('text').focus() }[e.key];
+  if (act) { e.preventDefault(); act(); }
+});
+
+refresh().catch(e => say(e.message, true));
+// Picks up replies from the assistant and new renders.
+setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 3000);
+</script>
+</body>
+</html>

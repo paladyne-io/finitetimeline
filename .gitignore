@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+*.tmp
+# Your films and notes stay out of the repository. The demo is the exception.
+*.mp4
+*.mov
+*.review.json
+!examples/demo.mp4
+!examples/demo.review.json

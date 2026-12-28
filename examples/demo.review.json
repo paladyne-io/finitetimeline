@@ -1,0 +1,18 @@
+{
+  "captions_file": "demo.captions.json",
+  "preview_film": "demo.mp4",
+  "scenes": [
+    {
+      "name": "2026",
+      "from": 0,
+      "to": 1.875,
+      "source": "where this scene is in your code"
+    },
+    {
+      "name": "2027 sunrise",
+      "from": 1.875,
+      "to": 7.25
+    }
+  ],
+  "notes": []
+}

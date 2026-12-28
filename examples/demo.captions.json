@@ -1,0 +1,54 @@
+{
+  "width": 960,
+  "height": 540,
+  "captions": [
+    {
+      "id": "start",
+      "text": "Click this caption to change it.",
+      "from_ms": 300,
+      "to_ms": 1800,
+      "x": 64,
+      "y": 444,
+      "size": 30,
+      "weight": 600,
+      "ink": [
+        240,
+        245,
+        250
+      ],
+      "align": "left"
+    },
+    {
+      "id": "drag",
+      "text": "Drag this one somewhere else.",
+      "from_ms": 2300,
+      "to_ms": 4400,
+      "x": 480,
+      "y": 60,
+      "size": 30,
+      "weight": 600,
+      "ink": [
+        240,
+        245,
+        250
+      ],
+      "align": "center"
+    },
+    {
+      "id": "end",
+      "text": "Then pause and leave a note.",
+      "from_ms": 4700,
+      "to_ms": 7000,
+      "x": 896,
+      "y": 444,
+      "size": 30,
+      "weight": 600,
+      "ink": [
+        240,
+        245,
+        250
+      ],
+      "align": "right"
+    }
+  ]
+}
