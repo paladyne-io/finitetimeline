@@ -1,0 +1,80 @@
+/// A new film made with finiteTimeline. Each scene is a place holder in the film's colours,
+/// until it is written. render.sh copies this folder into Bloodshot and renders it.
+namespace bloodshot.your_film
+
+pub const FILM_MS: u64 = @FILM_MS@
+/// When each scene starts, in milliseconds. The page lists the same scenes.
+pub const STARTS: [u64; @COUNT@] = [@STARTS@]
+
+/// The film's main background colour.
+pub const BACK: ui.Color = ui.Color.srgb(@BACK_BYTES@, 1.0)
+
+pub struct Film {
+    pub captions: Vec<Caption>
+    pub backdrop: bloodshot.gpu.ShaderId
+}
+
+/// The scene on screen at a time in milliseconds, counted from 0.
+pub fn scene_at(ms: u64) -> u64 {
+    let found: u64 = 0
+    for i in 0..STARTS.len() { if ms >= STARTS[i] { found = i } }
+    found
+}
+
+impl bloodshot.Painter for Film {
+    fn draw(r: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let s = bloodshot.secs(sample.t_ns)
+        let scene = scene_at(sample.t_ns / 1000000)
+        // Seconds since this scene began.
+        let since = s - STARTS[scene].to_f32() / 1000.0
+        let p = bloodshot.gpu.CustomParams.zero()
+            .set(0, 1.0)                                  // brightness
+            .set(1, scene.to_f32())                       // which scene, from 0
+            .set(2, ui.clamp01(since / 0.8))              // rises from 0 to 1 as the scene begins
+        // Bloodshot checks that captions can be read against this colour. Keep it close to the picture.
+        let root = v.style(ui.Style { bg: .Some(BACK) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { grain: 0.008 })
+            stage.full_frame(r.backdrop.stamp(p), s)
+            // Captions go last, so that they are on top.
+            draw_captions(mut v, mut stage, r.captions, sample.t_ns)
+        }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env, bloodshot.TextHost } fails { bloodshot.Error } {
+    let bank = bloodshot.gpu.ShaderTable {}
+    let backdrop = bank.add(bloodshot.gpu.CustomShaderSpec { id: 0u32, name: "backdrop", entry: "backdrop", msl: BACKDROP_MSL })?
+    let seq = bloodshot.Seq.new()
+    for i in 0..STARTS.len() {
+        seq.seek(bloodshot.ms(STARTS[i]))
+        let _ = seq.beat("Scene ${i + 1}")
+    }
+    seq.seek(bloodshot.ms(FILM_MS))
+    // The music the person chose, already cut to the film's length. Empty when there is none.
+    let music = std.sys.Env.var("FILM_MUSIC") ?? ""
+    let audio: Vec<bloodshot.AudioClip> = if music.len == 0 { [] } else { [bloodshot.AudioClip.single(music)] }
+    bloodshot.Scene<Film> {
+        title: "finiteTimeline film", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("captions.json")?, backdrop }, shaders: move bank
+        spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?
+        audio: move audio
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => bloodshot.run_scene_cli(film()?, opts)
+            .None => 0u8
+        }
+    } catch { e => { std.sys.Stdio.eprintln("Film: ${e.detail}"); 1u8 } }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { run(std.os.args()) }
+}

@@ -3,6 +3,8 @@
 
     python3 finitetimeline.py film.mp4 [--render SCRIPT [--code FOLDER]] [--port 8127] [--no-open]
 
+start.command opens the welcome page instead, where films are made and chosen (see studio.py).
+
 Notes are saved next to the film, in film.review.json. Python standard library only;
 ffprobe and ffmpeg must be installed. The page is only reachable from this computer.
 
@@ -25,20 +27,52 @@ import collections
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 LOCK = threading.Lock()
+STUDIO = threading.Lock()  # one film is opened, made or closed at a time
+
+
+# Mac browsers this page can offer to open, with the names macOS knows them by.
+BROWSERS = {"Safari": "com.apple.safari", "Google Chrome": "com.google.chrome", "Firefox": "org.mozilla.firefox",
+            "Microsoft Edge": "com.microsoft.edgemac", "Brave Browser": "com.brave.browser", "Arc": "company.thebrowser.browser",
+            "Vivaldi": "com.vivaldi.vivaldi", "Opera": "com.operasoftware.opera"}
+
+
+def browsers():
+    """The browsers installed here, with the person's default one first. Empty when not on a Mac."""
+    if sys.platform != "darwin":
+        return []
+    found = [b for b in BROWSERS if any((Path(p) / f"{b}.app").exists() for p in ("/Applications", Path.home() / "Applications"))]
+    default = "com.apple.safari"
+    try:
+        with (Path.home() / "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist").open("rb") as f:
+            for h in plistlib.load(f).get("LSHandlers", []):
+                if h.get("LSHandlerURLScheme") == "https":
+                    default = h.get("LSHandlerRoleAll", default).lower()
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        pass
+    return sorted(found, key=lambda b: BROWSERS[b] != default)
+
+
+def show(url, browser=None):
+    """Opens the page in the named browser, or in the default one."""
+    if browser in browsers() and subprocess.run(["open", "-a", browser, url], capture_output=True).returncode == 0:
+        return
+    webbrowser.open(url)
 
 
 def probe(film):
@@ -86,8 +120,8 @@ class Review:
 
     def state(self):
         data = self.load()
-        return {"film": self.film.name, **self.info, "version": self.playing().stat().st_mtime_ns // 1000000,
-                "path": str(self.path), "can_preview": bool(self.linked("preview_film")),
+        return {"film": self.film.name, "title": data.get("title", self.film.name), "first": bool(data.get("first")), **self.info, "version": self.playing().stat().st_mtime_ns // 1000000,
+                "path": str(self.path), "rules": str(HERE / "AGENTS.md"), "can_preview": bool(self.linked("preview_film")),
                 "scenes": data["scenes"], "notes": data["notes"], "titles": self.captions()}
 
     def caption(self, body):
@@ -96,7 +130,7 @@ class Review:
         if "text" in new:
             if not isinstance(new["text"], str) or len(new["text"]) > 200:
                 raise ValueError("A caption can have up to 200 characters.")
-            new["text"] = " ".join(new["text"].split())
+            new["text"] = tidy(new["text"])
         if new.get("align", "left") not in ("left", "center", "right"):
             raise ValueError("Unknown alignment.")
         with LOCK:
@@ -166,6 +200,11 @@ def write(path, data):
     os.replace(tmp, path)
 
 
+def tidy(words):
+    """Caption text on one line. Bloodshot leaves a gap after a curly apostrophe, so use the straight one."""
+    return " ".join(words.replace("\u2019", "'").split())
+
+
 def number(value, top):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("Expected a number.")
@@ -192,8 +231,8 @@ def byte_range(header, size):
 class Render:
     """Runs one render at a time and reports how far it has got."""
 
-    def __init__(self, review, script):
-        self.review, self.script = review, script
+    def __init__(self, review, script, env=None):
+        self.review, self.script, self.env = review, script, {**os.environ, **(env or {})}
         self.process, self.status = None, {"state": "idle"}
         self.log = collections.deque(maxlen=60)
 
@@ -212,8 +251,12 @@ class Render:
     def output(self):
         """What the page needs for its save choices, with the next free name: film_v2, film_v3."""
         film = self.review.film
-        found = re.fullmatch(r"(.+_v)(\d+)", film.stem)
-        base, n = (found[1], int(found[2]) + 1) if found else (film.stem + "_v", 2)
+        # A film made on the welcome page is called preview.mp4, in a folder with the film's name.
+        stem = film.parent.name if film.stem == "preview" else film.stem
+        if film.stem == "preview" and not film.with_name(f"{stem}.mp4").exists():
+            return {"name": f"{stem}.mp4", "folder": str(film.parent), "can_replace": self.can_replace()}
+        found = re.fullmatch(r"(.+_v)(\d+)", stem)
+        base, n = (found[1], int(found[2]) + 1) if found else (stem + "_v", 2)
         while film.with_name(f"{base}{n}.mp4").exists():
             n += 1
         return {"name": f"{base}{n}.mp4", "folder": str(film.parent), "can_replace": self.can_replace()}
@@ -266,7 +309,7 @@ class Render:
         try:
             command = [str(self.script), "preview" if what == "scene" else "film", str(first), str(end), str(out)]
             self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                            errors="replace", start_new_session=True)
+                                            errors="replace", start_new_session=True, env=self.env)
             for line in self.process.stdout:
                 last = line.strip() or last
                 self.log.append(line)
@@ -301,8 +344,9 @@ class Render:
     def splice(self, folder, part, first, end, total):
         """Puts freshly rendered frames into the preview copy, picture and sound."""
         film, fps = self.review.linked("preview_film"), self.review.info["fps"]
-        sound = all(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
-                                    "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip() for f in (film, part))
+        heard = [bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                    "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip()) for f in (film, part)]
+        sound = any(heard)
         size = probe(film)
         shape = f"scale={size['width']}:{size['height']},setsar=1,fps={fps},format=yuv420p"
         graph, pads, n = [], "", 0
@@ -311,7 +355,8 @@ class Render:
                 graph.append(f"[{source}:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,{shape}[v{n}]")
                 pads += f"[v{n}]"
                 if sound:
-                    graph.append(f"[{source}:a]atrim={a / fps}:{b / fps},asetpts=PTS-STARTPTS[a{n}]")
+                    graph.append((f"[{source}:a]atrim={a / fps}:{b / fps},asetpts=PTS-STARTPTS" if heard[source]
+                                  else f"anullsrc=r=48000:cl=stereo,atrim=0:{(b - a) / fps}") + f",aformat=sample_rates=48000:channel_layouts=stereo[a{n}]")
                     pads += f"[a{n}]"
                 n += 1
         graph.append(f"{pads}concat=n={n}:v=1:a={int(sound)}[v]" + ("[a]" if sound else ""))
@@ -344,9 +389,10 @@ class Assistant:
         "type": "object", "required": ["id", "done", "reply"], "properties": {
             "id": {"type": "integer"}, "done": {"type": "boolean"}, "reply": {"type": "string"}}}}}}
     ROUNDS = 4
+    FIRST_ROUNDS = 8  # a new film is written from nothing, so it may need more tries
 
-    def __init__(self, review, render, code):
-        self.review, self.render, self.code = review, render, code
+    def __init__(self, review, render, code, bloodshot=None):
+        self.review, self.render, self.code, self.bloodshot = review, render, code, bloodshot
         self.process, self.cancelled, self.last = None, False, None
         self.status = {"state": "idle"}
 
@@ -354,7 +400,12 @@ class Assistant:
         return self.status["state"] == "running"
 
     def state(self):
-        return {**self.status, "can_undo": bool(self.last) and not self.running()}
+        status = dict(self.status)
+        if self.running():
+            status["minutes"] = int(time.time() - self.began) // 60
+            if status["step"].startswith(("Looking", "Changing")) and time.time() - self.heard > 10:
+                status["step"] = "Claude is thinking and writing"  # it says nothing while it does that
+        return {**status, "can_undo": bool(self.last) and not self.running()}
 
     def files(self):
         return {p.relative_to(self.code): p.read_bytes() for p in sorted(self.code.rglob("*"))
@@ -391,17 +442,23 @@ class Assistant:
             if not any(n["kind"] == "change" for n in notes):
                 raise ValueError("There are no open notes asking for a change.")
             self.cancelled = False
+            self.began = self.heard = time.time()
             self.status = {"state": "running", "step": "Reading your notes"}
         threading.Thread(target=self.run, args=(notes, wanted), daemon=True).start()
 
     def run(self, notes, wanted):
         clean = self.review.linked("preview_film")
+        first = self.review.load().get("first")
         folder = Path(tempfile.mkdtemp(prefix="finitetimeline-"))
         before = self.files()
         shutil.copy2(clean, folder / "before.mp4")
         frames = folder.resolve() / "frames"
         frames.mkdir()
         try:
+            if self.bloodshot:
+                # A copy, because Claude may edit any folder it is given.
+                shutil.copytree(self.bloodshot / "skills/bloodshot", frames / "bloodshot/guide")
+                shutil.copytree(self.bloodshot / "src", frames / "bloodshot/src", ignore=shutil.ignore_patterns("studies"))
             answers = self.work(notes, frames, wanted)
             after = self.files()
             finished = {a["id"]: a for a in answers}
@@ -412,13 +469,16 @@ class Assistant:
                         n["reply"] = str(a["reply"])[:1000]
                         if a["done"] is True and after != before:
                             n["status"] = "done"
+                if after != before:
+                    data.pop("first", None)
                 self.review.save(data)
             if after == before:
                 self.status = {"state": "done", "message": "Nothing was changed. The replies on your notes say why."}
                 return
             if self.last:
                 shutil.rmtree(self.last["folder"], ignore_errors=True)
-            self.last = {"folder": folder, "before": before, "after": after, "clean": clean,
+            shutil.rmtree(frames)
+            self.last = {"folder": folder, "first": first, "before": before, "after": after, "clean": clean,
                          "stamp": clean.stat().st_mtime_ns, "ids": [i for i, a in finished.items() if a["done"] is True]}
             changed = sorted(str(k) for k in before.keys() | after.keys() if before.get(k) != after.get(k))
             self.status = {"state": "done", "message": f"Changed {', '.join(changed)}. The preview shows the result."}
@@ -442,6 +502,9 @@ class Assistant:
             index = max((i for i, s in enumerate(known) if n["t"] >= s["from"]), default=0)
             if index not in scenes:
                 scenes.append(index)
+        first = self.review.load().get("first")
+        if first:
+            scenes = list(range(len(known)))
         self.shoot(notes, frames)
         fields = ("id", "kind", "scope", "scene", "t", "frame", "spot", "text")
         prompt = (
@@ -450,7 +513,18 @@ class Assistant:
             + "\n\nThe film's scenes, with times in seconds:\n" + json.dumps(known, ensure_ascii=False)
             + f"\n\nA still of the film at each note's time is in {frames}, named note-ID.jpg. Look at them first. `spot` is where the "
             "person clicked, from 0 to 1 across and down. `scope: scene` means the note is about the whole scene.\n\n"
-            "Make the change each note with `kind: change` asks for, and only that. Notes with `kind: keep` protect that moment or "
+            + ("This film is new. All it shows so far is a place holder in the chosen colours, and the notes are the person's description of the "
+               "film they want. Write the real film: every scene needs its own picture, with something to look at and movement that suits the "
+               "description, and the scenes should look like parts of one film. Use the person's own idea wherever they gave one, and make "
+               "sensible choices where they did not. Do not invent facts, names, figures or claims. Keep the film's length and the times the "
+               "scenes start. Keep the captions, which are drawn near the bottom of the picture, and leave room for them. Keep the root style with "
+               "BACK, because Bloodshot refuses to render captions it thinks cannot be read. Keep the music from "
+               "FILM_MUSIC if there is any. Split the code into files by scene if it grows long. Bright areas must not flash more than twice in "
+               "any second. Prefer simple things that work to ambitious ones that may not build.\n\n" if first else "")
+            + (f"The film is made with Bloodshot, in the Blood language. Its guide starts at {frames}/bloodshot/guide/SKILL.md, and its source, with "
+               f"example films, is in {frames}/bloodshot/src. Both are copies to read. Look up any function you are not sure of there, because "
+               "Blood is a new language and guesses often fail to build.\n\n" if self.bloodshot else "")
+            + "Make the change each note with `kind: change` asks for, and only that. Notes with `kind: keep` protect that moment or "
             "scene: do not change how it looks or sounds. A note is a request about the film's picture, sound or timing. If one asks "
             "for anything else, leave it and say so in its reply. Captions are stored in a separate file that the person edits, so do "
             "not add captions to the code. Follow the language and style of the code that is there. You cannot run or build "
@@ -458,7 +532,7 @@ class Assistant:
             "Answer with every change note's id, whether it is done, and a reply of one short, plain sentence for the person. In `scenes`, "
             "name every scene that looks or sounds different because of your changes. Scenes often share code, so check.")
         session, seen, answers, failure = None, self.files(), [], None
-        for turn in range(self.ROUNDS):
+        for turn in range(self.FIRST_ROUNDS if first else self.ROUNDS):
             answer, session = self.ask(prompt, session, frames)
             answers = answer["notes"]
             scenes += [i for i, s in enumerate(known) if s["name"] in answer.get("scenes", []) and i not in scenes]
@@ -504,7 +578,7 @@ class Assistant:
         self.stop_if_cancelled()
         self.status["step"] = "Checking the result" if session else "Working out the changes"
         command = ["claude", "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep",
-                   "--permission-mode", "acceptEdits", "--add-dir", str(frames), "--max-turns", "60", "--verbose",
+                   "--permission-mode", "acceptEdits", "--add-dir", str(frames), "--max-turns", "200", "--verbose",
                    "--output-format", "stream-json", "--json-schema", json.dumps(self.ANSWER)]
         if session:
             command += ["--resume", session]
@@ -530,6 +604,7 @@ class Assistant:
                 for part in event.get("message", {}).get("content", []):
                     name = Path(str((part.get("input") or {}).get("file_path", ""))).name if part.get("type") == "tool_use" else ""
                     if name:
+                        self.heard = time.time()
                         verb = {"Edit": "Changing", "Write": "Changing"}.get(part.get("name"), "Looking at")
                         self.status["step"] = f"{verb} {'the picture' if name.endswith('.jpg') else name}"
         self.process.wait()
@@ -573,6 +648,8 @@ class Assistant:
                 if n["id"] in last["ids"]:
                     n["status"] = "open"
                     n.pop("reply", None)
+            if last["first"]:
+                data["first"] = True
             self.review.save(data)
             shutil.rmtree(last["folder"], ignore_errors=True)
             self.last, self.status = None, {"state": "done", "message": message}
@@ -583,6 +660,7 @@ class Handler(BaseHTTPRequestHandler):
     review = None
     render = None
     assistant = None
+    studio = None   # the welcome page, when it is in use
 
     def log_message(self, *args):
         pass
@@ -613,9 +691,19 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         try:
             if path == "/":
-                self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                self.reply(200, (HERE / ("index.html" if self.review else "welcome.html")).read_bytes(), "text/html; charset=utf-8")
+            elif path == "/check.js":
+                self.reply(200, (HERE / "check.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif path == "/api/browsers":
+                self.reply(200, browsers())
+            elif path == "/api/studio" and self.studio:
+                self.reply(200, self.studio.state())
+            elif path.startswith("/cover/") and self.studio:
+                self.reply(200, self.studio.cover(path[7:]).read_bytes(), "image/jpeg")
+            elif not self.review:
+                self.reply(409, {"error": "No film is open.", "closed": True})
             elif path == "/api/review":
-                self.reply(200, {**self.review.state(), "render": self.render.state() if self.render else None,
+                self.reply(200, {**self.review.state(), "studio": bool(self.studio), "id": self.studio.open_film if self.studio else None, "demo": bool(self.studio) and self.studio.open_film == "demo", "render": self.render.state() if self.render else None,
                                  "assistant": self.assistant.state() if self.assistant else None})
             elif path == "/film":
                 self.send_film()
@@ -627,20 +715,35 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except IndexError:
             self.reply(404, {"error": "Not found."})
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, AttributeError) as e:
             self.reply(500, {"error": f"The notes file could not be read: {e}"})
 
     def do_POST(self):
         if not self.local():
             return
         size = int(self.headers.get("Content-Length") or 0)
+        if urlsplit(self.path).path == "/api/music" and self.studio:
+            return self.take_music(size)
         if size > 65536 or self.headers.get("Content-Type") != "application/json":
             self.close_connection = True
             return self.reply(400, {"error": "Bad request."})
         try:
             body = json.loads(self.rfile.read(size))
             path = urlsplit(self.path).path
-            if path == "/api/add":
+            if path == "/api/browser" and body.get("name") in browsers():
+                show(f"http://localhost:{self.server.server_address[1]}", body["name"])
+                self.reply(200, {})
+            elif path in ("/api/open", "/api/create", "/api/close") and self.studio:
+                with STUDIO:
+                    if path == "/api/create":
+                        self.studio.close()
+                        self.reply(200, self.studio.create(body))
+                    else:
+                        self.studio.open(body.get("id")) if path == "/api/open" else self.studio.close()
+                        self.reply(200, {})
+            elif not self.review:
+                self.reply(409, {"error": "No film is open.", "closed": True})
+            elif path == "/api/add":
                 self.reply(200, self.review.add(body))
             elif path == "/api/change":
                 self.reply(200, self.review.change(body.get("id"), body.get("status")))
@@ -663,6 +766,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(404, {"error": "Not found."})
         except (ValueError, AttributeError, KeyError) as e:
+            self.reply(400, {"error": str(e)})
+
+    def take_music(self, size):
+        try:
+            self.reply(200, self.studio.add_music(self.rfile, size, unquote(self.headers.get("X-Name", ""))))
+        except (ValueError, OSError) as e:
+            self.close_connection = True  # part of the file may still be on its way
             self.reply(400, {"error": str(e)})
 
     def send_film(self):
@@ -697,6 +807,7 @@ def main():
     ap.add_argument("--render", type=Path, metavar="SCRIPT", help="a program that renders your film")
     ap.add_argument("--code", type=Path, metavar="FOLDER", help="the folder with your film's code, for Claude Code to edit")
     ap.add_argument("--port", type=int, default=8127)
+    ap.add_argument("--browser", metavar="NAME", help="for example \"Google Chrome\" (Mac only)")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     args = ap.parse_args()
     if not args.film.is_file():
@@ -718,9 +829,15 @@ def main():
     except OSError as e:
         ap.error(f"port {args.port} cannot be used ({e.strerror}). Another review page may be running. Stop it, or add --port {args.port + 1}")
     print(f"Review page: http://localhost:{args.port}\nNotes file:  {Handler.review.path}", flush=True)
-    if not args.no_open:
-        webbrowser.open(f"http://localhost:{args.port}")
+    serve(server, None if args.no_open else lambda url: show(url, args.browser))
+
+
+def serve(server, opener):
+    """Runs until Ctrl + C, then stops any work cleanly."""
+    if opener:
+        opener(f"http://localhost:{server.server_address[1]}")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    signal.signal(signal.SIGHUP, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))  # the Terminal window was closed
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -732,7 +849,6 @@ def main():
                 time.sleep(0.1)
         elif Handler.render:
             Handler.render.cancel()
-
 
 if __name__ == "__main__":
     main()

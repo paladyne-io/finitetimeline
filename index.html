@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>finiteTimeline</title>
+<script src="/check.js"></script>
 <style>
   /* Neutral greys, so the page does not tint how the film's colours look. */
   :root {
@@ -21,7 +22,8 @@
     main { grid-template-columns: minmax(0, max(520px, calc((100vh - 432px) * 16 / 9))) minmax(300px, 1fr); padding: 24px 28px; }
     #side { max-width: 560px; max-height: calc(100vh - 48px); overflow-y: auto; position: sticky; top: 24px; }
   }
-  h1 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  #stopped { margin: 0; padding: 12px 20px; background: #4a2f00; border-bottom: 1px solid var(--change); }
+  h1 { flex: 1 1 auto; font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
   #top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
   #renders:not([hidden]) { display: flex; gap: 8px; }
   .busy::before { content: ""; display: inline-block; width: .85em; height: .85em; margin-right: .55em; vertical-align: -.08em; border: 2px solid #fff5; border-top-color: var(--play); border-radius: 50%; animation: turn .9s linear infinite; }
@@ -130,11 +132,14 @@
 </style>
 </head>
 <body>
+<p id="stopped" role="alert" hidden>finiteTimeline has stopped, so nothing can be saved. Start it again, and this page carries on by itself.</p>
 <main>
   <section aria-label="Film">
     <div id="top">
+      <button id="home" type="button" hidden>All films</button>
       <h1 id="name">Loading the film</h1>
       <div id="renders" hidden>
+        <button id="first" type="button" class="main" hidden>Make the first version</button>
         <button id="scene" type="button">Preview this scene</button>
         <button id="whole-film" type="button">Render whole film…</button>
         <button id="cancel" type="button" hidden>Cancel</button>
@@ -189,6 +194,7 @@
       </div>
     </div>
     <button id="copy" type="button" hidden>Copy request for your assistant</button>
+    <div id="ideas" class="acts" hidden></div>
     <ol id="notes"></ol>
   </section>
 </main>
@@ -226,8 +232,13 @@ async function api(path, body) {
   let res;
   try {
     res = await fetch('/api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new Error('The review server is not running. Start it again, then retry.'); }
+  } catch { throw Object.assign(new Error('finiteTimeline is not running. Start it again, then retry.'), { offline: true }); }
   const data = await res.json();
+  if (data.closed) {
+    // Either finiteTimeline was started again, or another tab went back to the welcome page.
+    if (!$('stopped').hidden && film?.id) await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: film.id }) });
+    location.reload();
+  }
   if (!res.ok) throw new Error(data.error);
   return data;
 }
@@ -241,6 +252,7 @@ function say(text, bad, undo) {
 async function refresh() {
   if (editing || dragging) return;
   const next = await api('review');
+  next.title ||= next.film;
   if (editing || dragging) return;
   // Redraw only what changed, so nothing on the page flickers.
   const old = film, differs = k => !old || JSON.stringify(old[k]) !== JSON.stringify(next[k]);
@@ -250,8 +262,9 @@ async function refresh() {
     video.src = '/film?v=' + film.version;
     video.currentTime = t;
     $('stage').style.aspectRatio = `${film.width} / ${film.height}`;
-    $('name').textContent = film.film;
-    document.title = film.film + ', finiteTimeline';
+    $('name').textContent = film.title;
+    $('home').hidden = !film.studio;
+    document.title = film.title + ', finiteTimeline';
   }
   if (differs('scenes') || differs('version')) drawScenes();
   if (differs('titles')) drawCaptions();
@@ -437,16 +450,19 @@ function drawRender() {
   const r = film.render, busy = r?.state === 'running';
   $('renders').hidden = !r;
   $('no-render').hidden = !!r;
+  if (film.studio) $('no-render').textContent = 'Previewing and rendering need Bloodshot. The welcome page, under “All films”, says how to add it.';
   $('progress').hidden = !r || r.state === 'idle' && !assisting();
   if (!r) return;
-  $('scene').hidden = busy || assisting() || !film.can_preview;
-  $('whole-film').hidden = busy || assisting();
+  const start = !!film.first && !!film.assistant;
+  $('first').hidden = !start || busy || assisting();
+  $('scene').hidden = start || busy || assisting() || !film.can_preview;
+  $('whole-film').hidden = start || busy || assisting();
   $('cancel').hidden = !busy && !assisting();
   $('bar').hidden = !busy;
   // With no value the bar shows that work is going on, but not how much.
   if (busy && r.step === 'render') $('bar').value = r.percent; else $('bar').removeAttribute('value');
   $('render-text').className = busy ? 'busy' : r.state === 'done' ? 'ready' : '';
-  document.title = (busy ? r.step === 'render' ? r.percent + '% ' : 'Rendering ' : '') + film.film + ', finiteTimeline';
+  document.title = (busy ? r.step === 'render' ? r.percent + '% ' : 'Rendering ' : '') + film.title + ', finiteTimeline';
   drawProgress();
   $('progress').className = r.state === 'failed' ? 'bad' : '';
   const sec = r.percent > 4 ? r.seconds * (100 - r.percent) / r.percent : 0;
@@ -462,19 +478,20 @@ function drawRender() {
   $('bar').hidden = false;
   $('progress').className = '';
   $('render-text').className = 'busy';
-  $('render-text').textContent = film.assistant.step + '.';
+  $('render-text').textContent = working();
   document.title = 'Working ' + document.title;
 }
 
 const assisting = () => film.assistant?.state === 'running';
+const working = () => { const { step, minutes: m } = film.assistant; return step + '.' + (m ? ` ${m === 1 ? 'One minute' : m + ' minutes'} so far.` : ''); };
 
 function drawAssistant() {
   const a = film.assistant, busy = assisting();
   $('assist').hidden = !a;
   if (!a) return;
-  $('assist-text').textContent = busy ? a.step + '.' : a.message || '';
+  $('assist-text').textContent = busy ? working() : a.message || '';
   $('assist-text').className = busy ? 'busy' : a.state === 'failed' ? 'bad' : a.state === 'done' && a.message ? 'ready' : '';
-  $('act').hidden = busy || !waiting();
+  $('act').hidden = busy || !waiting() || film.first;  // a new film has this button at the top
   $('act').disabled = film.render?.state === 'running';
   $('undo').hidden = !a.can_undo;
 }
@@ -484,7 +501,9 @@ function drawNotes() {
   const notes = [...film.notes].sort((a, b) => a.t - b.t);
   const open = notes.filter(n => n.status !== 'done').length;
   $('heading').textContent = notes.length ? `Notes, ${open} open` : 'Notes';
-  $('help').textContent = notes.length
+  $('help').textContent = film.first ? 'This is a storyboard: your words, timing and music on plain colours. The notes below are your description. '
+      + (film.assistant ? 'Change or add notes if you like. Then Claude Code writes the film. This can take a while, and uses your Claude plan.' : 'An assistant can write the film from them.')
+    : notes.length
     ? film.assistant ? 'Claude Code can change the film from your open notes and show you the result.'
       : 'Your assistant changes the film from these notes. Copy the request below and paste it to them. Then preview the scene to see the result.'
     : 'No notes yet. Pause the film, click the part of the picture you mean, and type what you want.';
@@ -509,6 +528,13 @@ function drawNotes() {
     });
     acts.append(flip, gone); li.append(acts);
     return li;
+  }));
+  // Something to try, for people who are new.
+  $('ideas').hidden = !film.demo || notes.length > 0;
+  $('ideas').replaceChildren(...['Make the numbers glow pink', 'Add a shooting star', 'Make the sun rise faster'].map(idea => {
+    const b = el('button', '', idea); b.type = 'button';
+    b.onclick = () => { $('text').value = idea; $('text').focus(); say('Now press “Save note”.'); };
+    return b;
   }));
   $('ticks').replaceChildren(...notes.map(n => {
     const b = el('button', `tick ${n.kind}${n.status === 'done' ? ' done' : ''}`);
@@ -578,7 +604,12 @@ video.onplay = video.onpause = () => {
   $('play').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
   $('play').querySelector('path').setAttribute('d', video.paused ? 'M7 4v16l13-8z' : 'M6 4h4.500v16H6zM13.500 4H18v16h-4.500z');
 };
-video.onerror = () => say('The film could not be loaded. Check that the review server is running.', true);
+video.onerror = () => {
+  // 3 and 4 mean that the browser got the film but cannot show it.
+  if (video.error?.code >= 3 && $('stopped').hidden) warnBrowser(['play the film, which is an H.264 video']);
+  say('The film could not be played.', true);
+};
+$('home').onclick = async () => { try { await api('close', {}); location.reload(); } catch (e) { say(e.message, true); } };
 
 $('stage').onclick = e => {
   if (!film) return;
@@ -604,7 +635,7 @@ function askFirst(skip, go) {
   $('ask-notes').replaceChildren(...open.map(x => el('li', '', x.text)));
   $('ask-help').textContent = claude ? `Claude Code can make ${n === 1 ? 'it' : 'them'} now and then show you a preview.`
     : `Ask your assistant to make ${n === 1 ? 'it' : 'them'} first, or continue without ${n === 1 ? 'it' : 'them'}.`;
-  $('ask-act').textContent = claude ? n === 1 ? 'Make the change' : 'Make the changes' : 'Copy request';
+  $('ask-act').textContent = claude ? film.first ? 'Make the first version' : n === 1 ? 'Make the change' : 'Make the changes' : 'Copy request';
   $('ask-skip').textContent = skip;
   $('ask-act').onclick = () => { $('ask').close(); if (claude) run(() => api('assist', { scene })); else $('copy').click(); };
   $('ask-skip').onclick = () => { $('ask').close(); go(); };
@@ -638,10 +669,10 @@ $('save-form').onsubmit = async e => {
   } catch (err) { $('save-error').textContent = err.message; }
 };
 $('cancel').onclick = () => run(() => api('cancel', {}));
-$('act').onclick = () => run(() => api('assist', {}));
+$('first').onclick = $('act').onclick = () => run(() => api('assist', {}));
 $('undo').onclick = () => run(() => api('undo', {}));
 $('copy').onclick = async () => {
-  const request = `Act on my review notes in ${film.path}`;
+  const request = `Act on my review notes in ${film.path}. The rules are in ${film.rules}`;
   try { await navigator.clipboard.writeText(request); say('Copied. Paste it to your assistant.'); }
   catch { say(request); }
 };
@@ -676,7 +707,11 @@ refresh().catch(e => say(e.message, true));
 (function poll() {
   const busy = film?.render?.state === 'running' || film?.assistant?.state === 'running';
   setTimeout(async () => {
-    if (busy || !document.hidden) await refresh().catch(() => {});
+    if (busy || !document.hidden) {
+      const was = $('stopped').hidden;
+      $('stopped').hidden = await refresh().then(() => true, e => !e.offline);
+      if (!was && $('stopped').hidden) location.reload();
+    }
     poll();
   }, busy ? 700 : 3000);
 })();

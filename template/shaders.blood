@@ -1,0 +1,28 @@
+/// The place holder picture: a slow wash of the film's three colours, one drawing for every pixel.
+///
+/// This shader writes ordinary screen colours (uchar4), so white is white and each colour looks as
+/// chosen. A shader that writes light (half4) is right for scenes that glow, such as neon or a sun:
+/// Bloodshot then treats it like film, which softens highlights and turns flat white into grey.
+namespace bloodshot.your_film
+
+pub const BACKDROP_MSL: str = "
+// Screen colours, from 0 to 1.
+constant float3 BACK = float3(@BACK@);
+constant float3 MIDDLE = float3(@MIDDLE@);
+constant float3 GLOW = float3(@GLOW@);
+kernel void backdrop(device uchar4 *img [[buffer(0)]], constant BmCustomUni &u [[buffer(1)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= u.w || gid.y >= u.h) return;
+    // The picture is 1 high. 0, 0 is its centre and y points up.
+    float2 p = (float2(gid) + 0.5f - 0.5f * float2(u.w, u.h)) / float(u.h);
+    p.y = -p.y;
+    const float scene = u.params[1];
+    const float2 at = float2(0.55f * sin(scene * 2.1f + u.time_s * 0.10f), -0.30f + 0.12f * cos(scene * 1.3f));
+    const float near = exp(-dot(p - at, p - at) * 5.0f);
+    float3 c = mix(MIDDLE, BACK, smoothstep(-0.5f, 0.5f, p.y + 0.10f * sin(p.x * 2.0f + scene)));
+    c = mix(c, GLOW, near * 0.75f * u.params[2]);
+    // A little noise hides the steps between neighbouring colours. uchar4 pixels are stored blue first.
+    c = c * u.params[0] + (bm_ign(float2(gid)) - 0.5f) / 255.0f;
+    img[gid.y * u.stride + gid.x] = uchar4(uchar3(clamp(c.bgr, 0.0f, 1.0f) * 255.0f + 0.5f), 255);
+}
+"

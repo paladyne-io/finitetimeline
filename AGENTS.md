@@ -22,11 +22,17 @@ page edits that file directly. Do not copy their text into the film's source.
 Flashing images can cause seizures. Before calling a Bloodshot film ready to publish, run
 `./scripts/bloodshot qa --video <film>` and fix any flash violation.
 
-The demo film's code is in `examples/demo`, and `demo.sh` plays from a copy of it in `my-demo`. For a
-note on the demo, edit the copy. `render.sh` copies it into Bloodshot
-each time, so changes made to that copy are lost.
+The original demo is in `examples`, and people play with a copy of it in `my-demo`. For a note on the
+demo, edit the copy. Films made on the page are in `~/Movies/finiteTimeline`, one folder each, with
+the code in `code`. If `first` is true in the notes file, the film is only a storyboard: the notes
+describe a film that is still to be written, and `brief.json` holds the full request. Remove `first`
+when you have written it. The render scripts copy the code into Bloodshot each time, so changes made
+to that copy are lost.
+
+To set up finiteTimeline on a computer, follow `.claude/skills/setup/SKILL.md`.
 
 The "Make these changes" button runs Claude Code with the rules in `Assistant.work`, not this file.
 Keep the two in step.
 
-Run `python3 test_finitetimeline.py` after changing this tool.
+Run `python3 test_finitetimeline.py` after changing this tool. It has to work with Python 3.9, which is
+what Apple's tools include.

@@ -8,5 +8,8 @@ __pycache__/
 !examples/demo.mp4
 !examples/demo.review.json
 
-# Your copy of the demo, made by demo.sh.
+# Your copy of the demo, made when it is first opened.
 /my-demo/
+
+# This computer's own choices, made by start.command.
+/settings.json

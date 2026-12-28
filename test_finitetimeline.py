@@ -11,6 +11,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import finitetimeline
+import start
+import studio
 
 
 def call(url, body=None, **headers):
@@ -67,10 +69,10 @@ with tempfile.TemporaryDirectory() as folder:
     (Path(folder) / "clean.mp4").write_bytes(b"clean")
     r.path.write_text(json.dumps({**r.load(), "captions_file": "words.json", "preview_film": "clean.mp4"}))
     assert call(base + "/film")[1] == b"clean"
-    assert call(base + "/api/caption", {"id": "a", "text": " new\n words "})[0] == 200
-    assert json.loads(words.read_text())["captions"] == [{"id": "a", "text": "new words", "x": 1}]
+    assert call(base + "/api/caption", {"id": "a", "text": " new\n word\u2019s "})[0] == 200
+    assert json.loads(words.read_text())["captions"] == [{"id": "a", "text": "new word's", "x": 1}]
     assert call(base + "/api/caption", {"id": "a", "x": 480.04, "y": 9999, "align": "center"})[0] == 200
-    assert json.loads(words.read_text())["captions"] == [{"id": "a", "text": "new words", "x": 480.0, "y": 540.0, "align": "center"}]
+    assert json.loads(words.read_text())["captions"] == [{"id": "a", "text": "new word's", "x": 480.0, "y": 540.0, "align": "center"}]
     assert call(base + "/api/caption", {"id": "a", "align": "middle"})[0] == 400
     assert call(base + "/api/caption", {"id": "a", "x": "1"})[0] == 400
     assert call(base + "/api/caption", {"id": "zzz", "text": "x"})[0] == 400
@@ -246,4 +248,66 @@ print(json.dumps({{"type": "result", "is_error": "error" in step, "result": step
         raise AssertionError("started while signed out")
     except ValueError as e:
         assert "claude auth login" in str(e)
+
+# The welcome page: making, opening and closing films, without Bloodshot.
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder).resolve()
+    studio.FILMS, studio.DEMO, studio.SETTINGS = folder / "films", folder / "demo", folder / "settings.json"
+    studio.find_bloodshot = lambda: None
+    H = finitetimeline.Handler
+    H.review = H.render = H.assistant = None
+    H.studio = studio.Studio()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://localhost:{server.server_address[1]}"
+    post = lambda path, body: call(base + path, body)
+
+    assert b"Create a new movie" in call(base + "/")[1] and call(base + "/check.js")[0] == 200
+    assert call(base + "/api/review")[0] == 409 and post("/api/add", {})[0] == 409
+    assert json.loads(call(base + "/api/studio")[1])["films"] == []
+
+    # Music is read, and other files are refused.
+    tune = folder / "tune.wav"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=9", tune)
+    raw = {"Content-Type": "application/octet-stream", "X-Name": "tune.wav"}
+    send = lambda data: urllib.request.urlopen(urllib.request.Request(base + "/api/music", data, raw))
+    music = json.load(send(tune.read_bytes()))
+    assert music["seconds"] == 9
+    for junk in (b"not music", b"ffconcat version 1.0\nfile /etc/hosts\n", b""):
+        try:
+            send(junk)
+            raise AssertionError("took junk as music")
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+
+    wish = {"title": "\u6625 Spring!", "about": "", "look": "", "theme": "paper", "sound": "file", "music": music["music"], "scenes": [
+        {"name": "Same", "about": "A bud @COUNT@ opens \"now\"", "words": "Hello", "seconds": 1}, {"name": "Same", "about": "", "words": "", "seconds": 1.6}]}
+    for bad in ({"title": " "}, {"theme": "x"}, {"scenes": []}, {"scenes": [{"seconds": 0, "about": "x"}]}, {"scenes": [{"seconds": "9", "about": "x"}]},
+                {"scenes": [{"about": "", "seconds": 5}]}, {"sound": "file", "music": "../x"}, {"sound": "loud"}, {"scenes": [{"about": "x", "seconds": 60}] * 4}):
+        assert post("/api/create", {**wish, **bad})[0] == 400, bad
+    assert not studio.FILMS.exists() or not list(studio.FILMS.iterdir())
+    code, body = post("/api/create", wish)
+    assert code == 200, body
+    home = studio.FILMS / json.loads(body)["id"]
+    assert home.name == "spring" and (home / "music.wav").exists()
+    seen = json.loads(call(base + "/api/review")[1])
+    assert seen["title"] == wish["title"] and seen["first"] and seen["render"] is None and abs(seen["duration"] - 2.5) < 0.05
+    assert [(s["name"], s["from"], s["to"]) for s in seen["scenes"]] == [("Same", 0, 1), ("Same (2)", 1, 2.5)]
+    assert [n["scene"] for n in seen["notes"]] == ["Same", "Same"] and "@COUNT@" in seen["notes"][1]["text"]
+    assert seen["titles"]["captions"][0]["text"] == "Hello"
+    source = (home / "code/main.blood").read_text() + (home / "code/shaders.blood").read_text()
+    assert "FILM_MS: u64 = 2500" in source and "[u64; 2] = [0, 1000]" in source and "@" not in source and "bud" not in source
+
+    # A second film with the same title does not touch the first. Finished films get the film's name.
+    assert json.loads(post("/api/create", {**wish, "sound": "none"})[1])["id"] == "spring_2"
+    assert finitetimeline.Render(H.review, "x").output()["name"] == "spring_2.mp4"
+    assert post("/api/close", {})[0] == 200 and call(base + "/api/review")[0] == 409
+    assert [f["id"] for f in json.loads(call(base + "/api/studio")[1])["films"]] == ["spring_2", "spring"]
+    assert call(base + "/cover/spring")[0] == 200 and call(base + "/cover/..")[0] == 404
+    assert post("/api/open", {"id": "../demo"})[0] == 400
+    assert post("/api/open", {"id": "demo"})[0] == 200 and studio.DEMO.is_dir()
+    assert json.loads(call(base + "/api/review")[1])["demo"]
+
+# Setup compares versions by number, not by letter.
+assert start.older("2.1.9", "2.1.10") and not start.older("10.0", "9.9") and not start.older("", "1.0")
 print("ok")

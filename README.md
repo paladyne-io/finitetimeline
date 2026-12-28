@@ -2,8 +2,8 @@
 
 **Direct a film by pointing at it.**
 
-finiteTimeline is a review page for films that are made with code. You play the film, click
-the part of the picture you mean, and type what you want. An AI assistant reads your notes
+finiteTimeline makes films with code, but you do not have to write any. You describe a film and
+get a first version. Then you play it, click the part of the picture you mean, and type what you want. An AI assistant reads your notes
 and changes the code. You can also edit the captions yourself, on the picture.
 
 It was written for films made with [Bloodshot](https://github.com/anomalyco/bloodshot), a
@@ -13,43 +13,78 @@ work with any MP4.
 This is an independent project. It is not affiliated with Bloodshot, Blood or Anomaly, and it
 contains none of their code.
 
-## Try it
+## Start
+
+On a Mac, download this folder and double-click `start.command`. Or use Terminal:
 
 ```bash
-brew install ffmpeg
+git clone https://github.com/paladyne-io/finitetimeline.git ~/finitetimeline
 ```
 
 ```bash
-./demo.sh
+~/finitetimeline/start.command
 ```
 
-This opens a 7 second film for you to play with. It works on a copy in a folder called
-`my-demo`. Delete that folder to start again.
+The first time, it checks what is installed, says what each part is for, and offers to install or
+update it. Nothing is installed without your yes. Then it asks which browser to use and opens the
+welcome page. There you can try a 7 second demo or create a new movie.
 
-How much you can do depends on what you have installed:
+macOS may refuse to open `start.command` if you downloaded the folder as a ZIP file. The Terminal
+commands above avoid that.
+
+If you use Claude Code, it can do the setup with you. Paste this:
+
+> Clone https://github.com/paladyne-io/finitetimeline into ~/finitetimeline, then read
+> .claude/skills/setup/SKILL.md in it and follow it to set up finiteTimeline on this computer.
+
+If you have the folder already, open it in Claude Code and type `/setup`.
+
+### What you need
 
 | You have | You can |
 |---|---|
-| Python 3.9 or later, and ffmpeg | Play the film, leave notes, edit and move captions |
-| [Bloodshot](https://github.com/anomalyco/bloodshot) as well | Preview scenes and render the film |
-| [Claude Code](https://code.claude.com/docs) as well, signed in to your own account | Have your notes turned into changes |
+| Python 3.9 or later, and ffmpeg | Play films, leave notes, edit captions, plan a new movie |
+| [Bloodshot](https://github.com/anomalyco/bloodshot) as well | Preview scenes and render films |
+| [Claude Code](https://code.claude.com/docs) as well, signed in to your own account | Have films written, and your notes turned into changes |
 
-The demo needs Bloodshot's source folder. The ready-made `bloodshot` command is not enough on its
-own. On a Mac with Apple Silicon and macOS 15 or later, install Apple's command line tools, then:
+Bloodshot needs a Mac with Apple Silicon and macOS 15 or later, and about 1 GB of disk space.
+The setup downloads its source folder, because the ready-made `bloodshot` command is not enough
+here. It also finds a copy in `~/bloodshot`, or in a `bloodshot` folder next to this one. If yours
+is somewhere else, set `BLOODSHOT` to its path.
 
-```bash
-git clone https://github.com/anomalyco/bloodshot.git ~/bloodshot
-```
+To check for updates later, run `./start.command --setup`. To only see what is installed, run
+`./start.command --check`.
 
-```bash
-cd ~/bloodshot && ./scripts/bloodshot setup
-```
+### Is there a server?
 
-`demo.sh` looks for Bloodshot in `~/bloodshot`, and in a `bloodshot` folder next to this one. If
-yours is somewhere else, run `BLOODSHOT=/path/to/bloodshot ./demo.sh`.
+Yes, but only a small one on your own computer. A web page cannot read your films or start a
+render by itself, so a Python program does that behind the page. It runs in the Terminal window
+that `start.command` opens. Keep that window open while you work, and press Ctrl + C in it to stop.
 
-The page opens in your browser. It only accepts connections from your own computer, and
-nothing is uploaded.
+There is nothing to rent, host or sign up for. The program only accepts connections from your own
+computer. If it stops, the page says so, and carries on when you start it again.
+
+### Which browser?
+
+A recent version of Safari, Chrome, Edge or Firefox. The page checks the browser when it opens. If
+something is missing, it says what will not work and offers the other browsers you have installed.
+To change your choice, run `./start.command --browser "Google Chrome"`.
+
+## Creating a movie
+
+Give it a title and say what it is about. You can start from a greeting, an announcement, a short
+story or a single scene. Then choose a look, and set what happens in each scene, the words on
+screen and the seconds it lasts. For music, use your own file or ask Claude to compose something.
+
+"Create movie" makes a storyboard: your words, timing and music on plain colours. It takes a few
+seconds and needs neither Bloodshot nor Claude. Your descriptions become the first notes.
+
+"Make the first version" has Claude Code write the real film from those notes. A 6
+second film with two scenes took five minutes, and longer films take longer. You can cancel it, and
+undo it afterwards. After that, you change the film by leaving more notes.
+
+Films are kept in `Movies/finiteTimeline`, one folder for each film. The demo is a copy too. Delete
+the `my-demo` folder to get a fresh one.
 
 ## Leaving notes
 
@@ -59,8 +94,7 @@ without clicking. Each note is saved with its time, frame, scene and spot.
 "Change this" asks for something different. "Keep this" protects a part you like, so that it
 is not altered while something else is being fixed.
 
-When you have finished, press "Make these changes" and Claude Code does the work. That needs
-some setup, which is described [below](#letting-claude-code-make-the-changes). Without it, press
+When you have finished, press "Make these changes" and Claude Code does the work. Without Claude Code, press
 "Copy request for your assistant" and paste the request to any assistant that can edit your
 film's code. [AGENTS.md](AGENTS.md) tells it how to use the notes. Replies appear on the page.
 
@@ -89,13 +123,7 @@ The page plays the copy and draws the captions over it. Your changes are in the 
 the film gets them the next time you render it.
 [examples/captions.blood](examples/captions.blood) shows how a Bloodshot film reads the file.
 
-## Rendering from the page
-
-The page can start a render if you give it a script that knows how to render your film:
-
-```bash
-python3 finitetimeline.py film.mp4 --render render.sh
-```
+## Previewing and rendering
 
 "Preview this scene" renders a quick copy of the scene you are looking at and puts it in the
 caption-free copy. "Render whole film" makes the finished film, with captions. You choose whether
@@ -105,30 +133,43 @@ new one has rendered without errors. Progress shows on the picture and along the
 A render uses the film's code as it is now. If your notes ask for changes that nobody has made
 yet, the page asks about them first.
 
-`demo.sh` sets this up for the demo, where a preview takes about 20 seconds. The demo's code is
-copied into your Bloodshot folder, under `src/examples/studies/finitetimeline_demo`.
+Bloodshot can only build films inside its own folder. So a film's code is copied there each time, to
+`src/examples/studies`. Change the code in the film's own folder, not in that copy.
 
-For your own film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh).
-The script is only ever taken from the command line. Do not run one you have not read.
+## Using it with a film you already have
+
+The notes work with any MP4, and nothing needs setting up:
+
+```bash
+python3 finitetimeline.py film.mp4
+```
+
+The page can also start a render if you give it a script that knows how to render your film. For a
+Bloodshot film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh). Add `--code`
+with the folder that holds the film's code to have Claude Code make the changes:
+
+```bash
+python3 finitetimeline.py film.mp4 --render render.sh --code code
+```
+
+A script you name here runs as a program, so do not use one you have not read.
 
 ## Letting Claude Code make the changes
-
-Install [Claude Code](https://code.claude.com/docs) and sign in once with `claude auth login`.
-Then start the page with `--render`, and with `--code` naming the folder that holds your film's
-code.
 
 "Make these changes" sends Claude Code your open notes and a still from each one. It edits the
 code. The page renders the scenes that changed and shows Claude the result, so that it can
 correct itself. If the code no longer builds, Claude gets the error and tries again. It stops
-after four rounds. If it fails or you cancel, the code and the preview go back to how they were.
-"Undo the last changes" does the same after a success, until you close the page's program.
+after four rounds, or eight for a new film. If it fails or you cancel, the code and the preview go
+back to how they were. "Undo the last changes" does the same after a success, until you close the page's program.
 
 Claude Code uses your own account, and its usage counts towards your own plan. Your notes, the
-stills and the code it reads are sent to Anthropic.
+stills and the code it reads are sent to Anthropic. For a Bloodshot film, Claude also gets a copy of
+Bloodshot's guide and source to read.
 
-Claude can only read and edit files in the folder you name. It cannot run commands or use the
+Claude can only read and edit files in the film's code folder. It cannot run commands or use the
 web, and it cannot change your render script. The code it writes does run when the scene is
-rendered. Read the notes before you press the button if the notes file came from somebody else.
+rendered. So do not render a film folder that came from somebody you do not trust, and read its
+notes before you press the button.
 Do not edit the code yourself while it is working, because a cancelled run puts the old code back.
 
 ## The files
@@ -149,17 +190,20 @@ file. The caption format is in [examples/demo.captions.json](examples/demo.capti
 
 ## Limits
 
-- It does not render anything itself. It starts your script, and Bloodshot does the work.
+- It does not render anything itself. Bloodshot does the work.
+- The number of scenes and their lengths are fixed when you create a movie. Changing them later
+  means editing the film's code and its notes file.
+- A new movie is wide, 16 by 9, and up to three minutes long.
 - If a change moves a scene to a different time, preview the scenes on both sides of it too.
 - It is for one person on one computer. There are no accounts and no sharing.
-- Scenes are listed by hand or by your assistant. The page does not detect them.
+- For your own MP4, scenes are listed by hand or by your assistant. The page does not detect them.
 - The preview draws captions in your system font, so other fonts will look different there.
 - It has only been used on a Mac so far.
 
 ## Next
 
-Placing your own images and sounds on the timeline is the next thing to build. After that:
-dragging caption times, and importing and exporting `.srt` files.
+Placing your own images and sounds on the timeline is the next thing to build. After that: changing
+scenes and their lengths, dragging caption times, and importing and exporting `.srt` files.
 
 ## Test
 
