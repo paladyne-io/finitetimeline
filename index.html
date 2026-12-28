@@ -21,7 +21,14 @@
     main { grid-template-columns: minmax(0, max(520px, calc((100vh - 432px) * 16 / 9))) minmax(300px, 1fr); padding: 24px 28px; }
     #side { max-width: 560px; max-height: calc(100vh - 48px); overflow-y: auto; position: sticky; top: 24px; }
   }
-  h1 { font-size: 16px; font-weight: 600; margin: 0 0 12px; overflow-wrap: anywhere; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  #top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+  #renders:not([hidden]) { display: flex; gap: 8px; }
+  #no-render { margin: 0 0 12px; }
+  #progress { margin-bottom: 12px; }
+  #progress p { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
+  #progress.bad p { color: var(--bad); }
+  progress:not([hidden]) { display: block; width: 100%; accent-color: var(--play); }
   h2 { font-size: 20px; margin: 0; }
   button, textarea { font: inherit; color: inherit; }
   button { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
@@ -34,14 +41,19 @@
   video { display: block; width: 100%; height: 100%; }
   /* Captions use the film's own 960 by 540 layout, scaled to the picture. */
   #stage { container-type: inline-size; }
-  .caption { position: absolute; margin: 0; padding: 0 .2em; line-height: 1.2; letter-spacing: -.02em; white-space: pre; cursor: grab; border-radius: 3px; min-width: 1em; touch-action: none; user-select: none; }
+  .caption { position: absolute; margin: 0; padding: 0 .2em; line-height: 1.2; letter-spacing: -.02em; white-space: pre; cursor: grab; border-radius: 3px; min-width: 1em; touch-action: none; -webkit-user-select: none; user-select: none; }
   .caption:active { cursor: grabbing; }
-  .caption[contenteditable=plaintext-only] { cursor: text; user-select: text; }
+  .words[contenteditable=plaintext-only] { cursor: text; -webkit-user-select: text; user-select: text; }
+  /* A handle that always drags, even while the words are being edited. */
+  .grip { position: absolute; right: 100%; top: 50%; width: 22px; height: 28px; margin: -14px 5px 0 0; border-radius: 5px; cursor: grab; touch-action: none; visibility: hidden;
+    background: radial-gradient(circle, #fff 1.6px, #0000 2px) center / 8px 8px, #1a1a1ae6; }
+  .caption:hover .grip, .caption.chosen .grip { visibility: visible; }
   .caption.chosen { outline: 1px dashed currentColor; outline-offset: 2px; }
   #guide { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--play); pointer-events: none; }
-  .caption:empty::before { content: 'Add a caption'; opacity: .6; }
+  .words { outline: none; cursor: inherit; display: inline-block; min-width: .5em; }
+  .words:empty::before { content: 'Add a caption'; opacity: .6; }
   .caption:hover { outline: 1px dashed currentColor; outline-offset: 2px; }
-  .caption:focus { outline: 2px solid var(--play); outline-offset: 2px; }
+  .caption:focus-within, .caption:focus { outline: 2px solid var(--play); outline-offset: 2px; }
   .pin { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--c); background: #000a; color: #fff; font-size: 13px; line-height: 22px; text-align: center; pointer-events: none; }
   #draft { border-style: dashed; }
 
@@ -91,7 +103,16 @@
 <body>
 <main>
   <section aria-label="Film">
-    <h1 id="name">Loading the film</h1>
+    <div id="top">
+      <h1 id="name">Loading the film</h1>
+      <div id="renders" hidden>
+        <button id="scene" type="button">Preview this scene</button>
+        <button id="whole-film" type="button">Render whole film</button>
+        <button id="cancel" type="button" hidden>Cancel render</button>
+      </div>
+    </div>
+    <p id="no-render" class="quiet" hidden>This page was started without a render script, so it cannot render. The README explains how to add one.</p>
+    <div id="progress" hidden><p id="render-text" role="status"></p><progress id="bar" max="100"></progress></div>
     <div id="stage">
       <video id="video" preload="auto" playsinline></video>
       <div id="guide" hidden></div>
@@ -130,6 +151,7 @@
   <section id="side" aria-labelledby="heading">
     <h2 id="heading">Notes</h2>
     <p id="help" class="quiet"></p>
+    <button id="copy" type="button" hidden>Copy request for your assistant</button>
     <ol id="notes"></ol>
   </section>
 </main>
@@ -137,7 +159,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const video = $('video');
-let film = null, spot = null, seen = '', chosen = null, editing = null, dragging = false;
+let film = null, spot = null, chosen = null, editing = null, dragging = false;
 
 const clock = t => `${Math.floor(t / 60)}:${(Math.floor(t * 10) / 10 % 60).toFixed(1).padStart(4, '0')}`;
 const sceneAt = t => film.scenes.findLast(s => t >= s.from) || film.scenes[0];
@@ -161,12 +183,13 @@ function say(text, bad, undo) {
 }
 
 async function refresh() {
+  if (editing || dragging) return;
   const next = await api('review');
-  const key = JSON.stringify(next);
-  if (key === seen) return;
-  const reload = !film || film.version !== next.version;
-  seen = key; film = next;
-  if (reload) {
+  if (editing || dragging) return;
+  // Redraw only what changed, so nothing on the page flickers.
+  const old = film, differs = k => !old || JSON.stringify(old[k]) !== JSON.stringify(next[k]);
+  film = next;
+  if (differs('version')) {
     const t = video.currentTime;
     video.src = '/film?v=' + film.version;
     video.currentTime = t;
@@ -174,7 +197,11 @@ async function refresh() {
     $('name').textContent = film.film;
     document.title = film.film + ', finiteTimeline';
   }
-  drawScenes(); drawCaptions(); drawNotes(); tick();
+  if (differs('scenes') || differs('version')) drawScenes();
+  if (differs('titles')) drawCaptions();
+  if (differs('notes')) drawNotes();
+  if (!old || differs('render') || differs('notes') || differs('can_preview')) drawRender();
+  tick();
 }
 
 function drawScenes() {
@@ -189,6 +216,7 @@ function drawScenes() {
   }));
 }
 
+const words = e => e.firstChild;
 const SHIFT = { left: 0, center: .5, right: 1 };
 const captionBox = id => $('captions').querySelector(`[data-id="${CSS.escape(id)}"]`);
 
@@ -201,12 +229,14 @@ function putCaption(e, c) {
 }
 
 function drawCaptions() {
-  // Leave the page alone while someone is working on a caption; the next refresh catches up.
-  if (editing || dragging) { seen = ''; return; }
   const { width, captions } = film.titles;
   const focused = document.activeElement?.dataset?.id;
   $('captions').replaceChildren(...captions.map(c => {
-    const e = el('div', 'caption', c.text);
+    const e = el('div', 'caption');
+    const grip = el('span', 'grip');
+    grip.title = 'Drag to move';
+    grip.onpointerdown = ev => { ev.stopPropagation(); if (editing) finishEdit(e, c); startDrag(ev, e, c, grip); };
+    e.append(el('span', 'words', c.text), grip);
     e.dataset.id = c.id;
     e.tabIndex = 0;
     e.setAttribute('role', 'button');
@@ -217,10 +247,10 @@ function drawCaptions() {
       textShadow: Math.min(...c.ink) > 150 ? '0 .06em .4em #000b' : 'none',
     });
     putCaption(e, c);
-    e.onpointerdown = ev => startDrag(ev, e, c);
+    e.onpointerdown = ev => startDrag(ev, e, c, e);
     e.onclick = ev => ev.stopPropagation();
     e.onfocus = () => { video.pause(); choose(c.id); };
-    e.onblur = () => { if (editing === c.id) finishEdit(e, c); };
+    words(e).onblur = () => { if (editing === c.id) finishEdit(e, c); };
     e.onkeydown = ev => captionKey(ev, e, c);
     return e;
   }));
@@ -246,28 +276,31 @@ function changeCaption(c, change, done) {
 
 function startEdit(e, c, at) {
   editing = c.id;
-  e.contentEditable = 'plaintext-only';
-  e.spellcheck = false;
-  e.focus({ preventScroll: true });
-  const caret = at && document.caretPositionFromPoint?.(at.x, at.y);
-  if (caret && e.contains(caret.offsetNode)) getSelection().collapse(caret.offsetNode, caret.offset);
-  else { getSelection().selectAllChildren(e); getSelection().collapseToEnd(); }
+  const w = words(e);
+  w.contentEditable = 'plaintext-only';
+  w.spellcheck = false;
+  w.focus({ preventScroll: true });
+  // Older versions of Safari have only the second of these.
+  const p = at && document.caretPositionFromPoint?.(at.x, at.y), r = at && !p && document.caretRangeFromPoint?.(at.x, at.y);
+  const node = p?.offsetNode || r?.startContainer;
+  if (node && w.contains(node)) getSelection().collapse(node, p ? p.offset : r.startOffset);
+  else { getSelection().selectAllChildren(w); getSelection().collapseToEnd(); }
 }
 
 function finishEdit(e, c) {
+  const w = words(e), text = w.textContent.trim();
   editing = null;
-  e.contentEditable = 'false';
-  const text = e.textContent.trim();
-  e.textContent = c.text;
-  if (text !== c.text) { e.textContent = text; changeCaption(c, { text }, text ? 'Caption saved.' : 'Caption removed.'); }
+  w.contentEditable = 'false';
+  w.textContent = text;
+  if (text !== c.text) { changeCaption(c, { text }, text ? 'Caption saved.' : 'Caption removed.'); }
 }
 
 function captionKey(ev, e, c) {
   if (ev.metaKey || ev.ctrlKey) return;
   if (editing) {
     ev.stopPropagation();
-    if (ev.key === 'Escape') e.textContent = c.text;
-    if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); finishEdit(e, c); }
+    if (ev.key === 'Escape') words(e).textContent = c.text;
+    if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); finishEdit(e, c); e.focus({ preventScroll: true }); }
     return;
   }
   const by = ev.shiftKey ? 10 : 1;
@@ -277,7 +310,7 @@ function captionKey(ev, e, c) {
 }
 
 /* A press that moves is a drag; a press that stays put opens the text for editing. */
-function startDrag(ev, e, c) {
+function startDrag(ev, e, c, by) {
   if (editing === c.id || ev.button) return;
   ev.preventDefault();
   e.focus({ preventScroll: true });
@@ -285,11 +318,12 @@ function startDrag(ev, e, c) {
   const toFilm = width / stage.width, wide = box.width * toFilm, tall = box.height * toFilm;
   const to = { ...c };
   let moved = false;
-  e.setPointerCapture(ev.pointerId);
-  e.onpointermove = m => {
+  dragging = true;
+  by.setPointerCapture(ev.pointerId);
+  by.onpointermove = m => {
     const dx = m.clientX - ev.clientX, dy = m.clientY - ev.clientY;
     if (!moved && Math.hypot(dx, dy) < 4) return;
-    moved = dragging = true;
+    moved = true;
     const keep = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
     to.x = keep(c.x + dx * toFilm, wide * SHIFT[c.align], width - wide * (1 - SHIFT[c.align]));
     to.y = keep(c.y + dy * toFilm, 0, height - tall);
@@ -300,13 +334,14 @@ function startDrag(ev, e, c) {
     $('guide').hidden = !snap;
     putCaption(e, to);
   };
-  const stop = () => { e.onpointermove = e.onpointerup = e.onpointercancel = null; dragging = false; $('guide').hidden = true; };
-  e.onpointerup = u => {
+  const stop = () => { by.onpointermove = by.onpointerup = by.onpointercancel = null; dragging = false; $('guide').hidden = true; };
+  by.onpointerup = u => {
     stop();
     if (moved) changeCaption(c, { x: to.x, y: to.y }, 'Caption moved.');
-    else startEdit(e, c, { x: u.clientX, y: u.clientY });
+    else if (by === e) startEdit(e, c, { x: u.clientX, y: u.clientY });
+    else refresh();
   };
-  e.onpointercancel = () => { stop(); putCaption(e, c); };
+  by.onpointercancel = () => { stop(); putCaption(e, c); };
 }
 
 function align(side) {
@@ -319,12 +354,34 @@ function align(side) {
   changeCaption(c, { align: side, x: { left: margin, center: width / 2, right: width - margin }[side] }, 'Caption aligned.');
 }
 
+const waiting = () => film.notes.filter(n => n.status !== 'done' && n.kind === 'change').length;
+
+function drawRender() {
+  const r = film.render, busy = r?.state === 'running';
+  $('renders').hidden = !r;
+  $('no-render').hidden = !!r;
+  $('progress').hidden = !r || r.state === 'idle';
+  if (!r) return;
+  $('scene').hidden = busy || !film.can_preview;
+  $('whole-film').hidden = busy;
+  $('cancel').hidden = !busy;
+  $('bar').hidden = !busy;
+  $('bar').value = r.percent || 0;
+  $('progress').className = r.state === 'failed' ? 'bad' : '';
+  const left = r.percent > 4 ? Math.ceil(r.seconds * (100 - r.percent) / r.percent / 60) : 0;
+  const n = waiting();
+  $('render-text').textContent = !busy ? (r.state === 'failed' ? 'The render failed: ' : '') + (r.message || '')
+    : `Rendering ${r.name}, ${r.percent}%${left ? `, about ${left} min left` : ''}.`
+      + (n ? ` ${n === 1 ? 'One note is' : n + ' notes are'} still open, so your assistant may not have made ${n === 1 ? 'that change' : 'those changes'} yet.` : '');
+}
+
 function drawNotes() {
+  $('copy').hidden = !film.notes.some(n => n.status !== 'done');
   const notes = [...film.notes].sort((a, b) => a.t - b.t);
   const open = notes.filter(n => n.status !== 'done').length;
   $('heading').textContent = notes.length ? `Notes, ${open} open` : 'Notes';
   $('help').textContent = notes.length
-    ? 'Saved on this Mac. When you are ready, tell your AI assistant: “Act on my review notes.”'
+    ? 'Your assistant changes the film from these notes. Copy the request below and paste it to them. Then preview the scene to see the result.'
     : 'No notes yet. Pause the film, click the part of the picture you mean, and type what you want.';
   $('notes').replaceChildren(...notes.map(n => {
     const done = n.status === 'done';
@@ -431,6 +488,15 @@ const strip = $('strip');
 const scrub = e => { const r = strip.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * film.duration); };
 strip.onpointerdown = e => { if (!film || e.target.classList.contains('tick')) return; strip.setPointerCapture(e.pointerId); scrub(e); };
 strip.onpointermove = e => { if (strip.hasPointerCapture(e.pointerId)) scrub(e); };
+
+$('scene').onclick = () => run(() => api('render', { what: 'scene', scene: film.scenes.indexOf(sceneAt(video.currentTime)) }));
+$('whole-film').onclick = () => run(() => api('render', { what: 'film' }));
+$('cancel').onclick = () => run(() => api('cancel', {}));
+$('copy').onclick = async () => {
+  const request = `Act on my review notes in ${film.path}`;
+  try { await navigator.clipboard.writeText(request); say('Copied. Paste it to your assistant.'); }
+  catch { say(request); }
+};
 
 $('text').onfocus = () => video.pause();
 $('whole').onchange = tick;

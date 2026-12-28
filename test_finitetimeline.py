@@ -1,7 +1,9 @@
 """Run with: python3 test_finitetimeline.py"""
 import json
+import subprocess
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -72,4 +74,54 @@ with tempfile.TemporaryDirectory() as folder:
     assert call(base + "/api/caption", {"id": "a", "x": "1"})[0] == 400
     assert call(base + "/api/caption", {"id": "zzz", "text": "x"})[0] == 400
     assert call(base + "/api/caption", {"id": "a", "text": 5})[0] == 400
+
+# Rendering, with a real (tiny) film and a stand-in render script that paints frames red.
+def ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
+
+
+def wait(render):
+    while render.state()["state"] == "running":
+        time.sleep(0.05)
+    return render.state()
+
+
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder)
+    film = folder / "film.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=blue:s=64x36:r=30:d=2", "-f", "lavfi", "-i", "sine=d=2", "-pix_fmt", "yuv420p", film)
+    (folder / "clean.mp4").write_bytes(film.read_bytes())
+    script = folder / "render.sh"
+    script.write_text("""#!/bin/sh
+echo "frame 1/2"
+n=$(($3 - $2))
+ffmpeg -v error -y -f lavfi -i color=red:s=64x36:r=30 -f lavfi -i sine -frames:v $n -shortest -pix_fmt yuv420p "$4"
+""")
+    script.chmod(0o755)
+    r = finitetimeline.Review(film, finitetimeline.probe(film))
+    r.path.write_text(json.dumps({"preview_film": "clean.mp4", "scenes": [
+        {"name": "A", "from": 0, "to": 0.5}, {"name": "B", "from": 0.5, "to": 1.5}, {"name": "C", "from": 1.5, "to": 2}]}))
+    render = finitetimeline.Render(r, script)
+    render.start("scene", 1)
+    assert wait(render)["state"] == "done", render.state()
+    clean = folder / "clean.mp4"
+    assert abs(finitetimeline.probe(clean)["duration"] - 2) < 0.05
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", clean, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         check=True, capture_output=True).stdout
+    assert ["R" if raw[i] > 128 else "B" for i in range(0, len(raw), 3)] == ["B"] * 15 + ["R"] * 30 + ["B"] * 15
+    render.start("film")
+    assert wait(render)["state"] == "done" and len(list(folder.glob("film_*.mp4"))) == 1
+
+    # A failing script says why, and cancelling changes nothing.
+    script.write_text("#!/bin/sh\necho no such scene\nexit 1\n")
+    render.start("scene", 0)
+    assert wait(render)["state"] == "failed" and render.state()["message"] == "no such scene"
+    script.write_text("#!/bin/sh\nsleep 30\n")
+    before = clean.read_bytes()
+    render.start("scene", 0)
+    time.sleep(0.3)
+    render.cancel()
+    assert render.state()["state"] == "cancelled" and clean.read_bytes() == before
+    time.sleep(0.3)
+    assert not list(folder.glob("render-*"))
 print("ok")

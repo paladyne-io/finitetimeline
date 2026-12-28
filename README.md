@@ -36,8 +36,9 @@ without clicking. Each note is saved with its time, frame, scene and spot.
 "Change this" asks for something different. "Keep this" protects a part you like, so that it
 is not altered while something else is being fixed.
 
-When you have finished, open your assistant in this folder and say "Act on my review notes".
-[AGENTS.md](AGENTS.md) tells it how. Its replies appear on the page.
+When you have finished, press "Copy request for your assistant" and paste it to an assistant
+that can edit your film's code. [AGENTS.md](AGENTS.md) tells it how to use the notes. Its
+replies appear on the page.
 
 | Key | What it does |
 |---|---|
@@ -49,9 +50,10 @@ When you have finished, open your assistant in this folder and say "Act on my re
 
 ## Editing captions
 
-Click a caption to change its words. Drag it to move it. It catches gently on the middle of
-the picture, and three buttons align it left, centre or right. With a caption selected, the
-arrow keys move it one point at a time, or ten with Shift.
+Click a caption to change its words. Drag it to move it. While you are typing, drag the dotted
+handle beside it instead. A caption catches gently on the middle of the picture, and three
+buttons align it left, centre or right. With a caption selected, the arrow keys move it one
+point at a time, or ten with Shift.
 
 This needs two extra files, because a caption that is already part of the video cannot be
 edited:
@@ -62,6 +64,35 @@ edited:
 The page plays the copy and draws the captions over it. Your changes are in the JSON file, so
 the film gets them the next time you render it.
 [examples/captions.blood](examples/captions.blood) shows how a Bloodshot film reads the file.
+
+## Rendering from the page
+
+The page can start a render if you give it a script that knows how to render your film:
+
+```bash
+python3 finitetimeline.py film.mp4 --render render.sh
+```
+
+"Preview this scene" renders a quick copy of the scene you are looking at and puts it in the
+caption-free copy. "Render whole film" makes the finished film, with captions. It is saved as a
+new file beside the old one, so nothing is replaced.
+
+A render uses the film's code as it is now. It does not act on your notes. Your assistant has
+to change the code first, and the page warns you if notes are still open.
+
+To try it, install [Bloodshot](https://github.com/anomalyco/bloodshot) and start the demo with
+its own script. `BLOODSHOT` is the folder you installed it in.
+
+```bash
+BLOODSHOT=~/bloodshot python3 finitetimeline.py examples/demo.mp4 --render examples/demo/render.sh
+```
+
+The demo's code is in [examples/demo](examples/demo). Ask your assistant for a change, then
+preview the scene. On an Apple Silicon Mac a preview takes about 20 seconds. The script copies the
+demo's code into your Bloodshot folder, under `src/examples/studies/finitetimeline_demo`.
+
+For your own film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh).
+The script is only ever taken from the command line. Do not run one you have not read.
 
 ## The files
 
@@ -81,7 +112,8 @@ file. The caption format is in [examples/demo.captions.json](examples/demo.capti
 
 ## Limits
 
-- It does not render anything. Rendering happens in Bloodshot, or in whatever made your film.
+- It does not render anything itself. It starts your script, and Bloodshot does the work.
+- If a change moves a scene to a different time, preview the scenes on both sides of it too.
 - It is for one person on one computer. There are no accounts and no sharing.
 - Scenes are listed by hand or by your assistant. The page does not detect them.
 - The preview draws captions in your system font, so other fonts will look different there.

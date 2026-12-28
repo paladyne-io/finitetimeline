@@ -1,0 +1,77 @@
+/// The finiteTimeline demo: 2026 goes out, 2027 lights up and the sun rises behind it.
+/// render.sh copies this folder into Bloodshot and renders it.
+namespace bloodshot.finitetimeline_demo
+
+priv const FILM_MS: u64 = 7250
+/// The 7 lights up here, in seconds. The sun starts to rise just after it.
+priv const STRIKE: f32 = 1.875
+
+pub struct Film {
+    pub captions: Vec<Caption>
+    pub dawn: bloodshot.gpu.ShaderId
+}
+
+impl bloodshot.Painter for Film {
+    fn draw(r: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let s = bloodshot.secs(sample.t_ns)
+        let since = s - STRIKE
+        let hit = std.f32.max(since, 0.0)
+        let flash = std.f32.exp(-hit * 5.0) * ui.clamp01(since * 60.0)
+        // The 6 goes out, with two weak flickers.
+        let six: f32 = 1.0
+        if s > 0.42 { six = 0.0 }
+        if s >= 0.61 && s < 0.69 { six = 0.55 }
+        if s >= 1.03 && s < 1.11 { six = 0.38 }
+        let sun = bloodshot.ease_at(bloodshot.Ease.QuadInOut, ui.clamp01((since - 0.35) / 4.9))
+        let p = bloodshot.gpu.CustomParams.zero()
+            .set(0, 1.0)                                                  // brightness
+            .set(1, ui.clamp01(s / 0.12) * (1.0 + 0.5 * flash))           // light in the 2, 0 and 2
+            .set(2, if since >= 0.0 { 1.0 } else { 0.0 })                 // 0 draws a 6, 1 draws a 7
+            .set(3, sun)                                                  // height of the sun, 0 to 1
+            .set(4, six)
+            .set(5, if since < 0.0 { 0.0 } else { 1.0 + 1.6 * flash })    // light in the 7
+            .set(6, hit)                                                  // age of the sparks
+            .set(7, 1.0 + 0.012 * s + 0.05 * flash)                       // zoom
+        v.stack("root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.05, bloom_threshold: 1.1, bloom_intensity: 0.16, bloom_radius_px: 26.0
+                star_intensity: 0.05, anamorphic_stretch: 1.2, ca_px: 0.7, vignette: 0.22, grain: 0.012
+            })
+            stage.full_frame(r.dawn.stamp(p), s)
+            draw_captions(mut v, mut stage, r.captions, sample.t_ns)
+        }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env, bloodshot.TextHost } fails { bloodshot.Error } {
+    let bank = bloodshot.gpu.ShaderTable {}
+    let dawn = bank.add(bloodshot.gpu.CustomShaderSpec { id: 0u32, name: "demo_dawn", entry: "demo_dawn", msl: DAWN_MSL })?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("2026")
+    seq.seek(bloodshot.ms(1875))
+    let _ = seq.beat("Sunrise")
+    seq.seek(bloodshot.ms(FILM_MS))
+    bloodshot.Scene<Film> {
+        title: "finiteTimeline demo", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("demo.captions.json")?, dawn }, shaders: move bank
+        spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?
+        cuts: [bloodshot.ms(1875)], audio: []
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        match params.finish()? {
+            .Some(opts) => bloodshot.run_scene_cli(film()?, opts)
+            .None => 0u8
+        }
+    } catch { e => { std.sys.Stdio.eprintln("finiteTimeline demo: ${e.detail}"); 1u8 } }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } { run(std.os.args()) }
+}
