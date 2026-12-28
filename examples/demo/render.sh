@@ -14,8 +14,13 @@ fi
 
 COPY="$BLOODSHOT/src/examples/studies/finitetimeline_demo"
 mkdir -p "$COPY"
-cp "$HERE"/*.blood "$COPY/"
-sed 's/bloodshot.your_film/bloodshot.finitetimeline_demo/' "$HERE/../captions.blood" > "$COPY/captions.blood"
+# Bloodshot stops if a file changes while it builds, so copy only what is different.
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+for f in "$HERE"/*.blood; do put "$f" "$COPY/$(basename "$f")"; done
+CAPTIONS="$(mktemp)"
+sed 's/bloodshot.your_film/bloodshot.finitetimeline_demo/' "$HERE/../captions.blood" > "$CAPTIONS"
+put "$CAPTIONS" "$COPY/captions.blood"
+rm "$CAPTIONS"
 
 cd "$BLOODSHOT"
 ./scripts/bloodshot build finitetimeline_demo

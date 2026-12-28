@@ -1,5 +1,6 @@
 """Run with: python3 test_finitetimeline.py"""
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -109,8 +110,28 @@ ffmpeg -v error -y -f lavfi -i color=red:s=64x36:r=30 -f lavfi -i sine -frames:v
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", clean, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          check=True, capture_output=True).stdout
     assert ["R" if raw[i] > 128 else "B" for i in range(0, len(raw), 3)] == ["B"] * 15 + ["R"] * 30 + ["B"] * 15
-    render.start("film")
-    assert wait(render)["state"] == "done" and len(list(folder.glob("film_*.mp4"))) == 1
+    # A finished film gets a new name, or replaces the old one only when asked to.
+    before = film.read_bytes()
+    assert render.output()["name"] == "film_v2.mp4" and render.output()["can_replace"]
+    render.start("film", name="film_v2")
+    assert wait(render)["state"] == "done" and (folder / "film_v2.mp4").exists() and film.read_bytes() == before
+    assert render.output()["name"] == "film_v3.mp4"
+    for bad in ("film_v2.mp4", "FILM.mp4" if (folder / "FILM.mp4").exists() else "film.mp4", "../x", "a/b.mp4", ".hidden", "", None):
+        try:
+            render.start("film", name=bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    render.start("film", replace=True)
+    assert wait(render)["state"] == "done" and film.read_bytes() != before
+    saved = r.path.read_text()
+    r.path.write_text(saved.replace("clean.mp4", "film.mp4"))
+    assert not render.output()["can_replace"]
+    try:
+        render.start("film", replace=True)
+        raise AssertionError("replaced the caption-free copy")
+    except ValueError:
+        r.path.write_text(saved)
 
     # A failing script says why, and cancelling changes nothing.
     script.write_text("#!/bin/sh\necho no such scene\nexit 1\n")
@@ -124,4 +145,105 @@ ffmpeg -v error -y -f lavfi -i color=red:s=64x36:r=30 -f lavfi -i sine -frames:v
     assert render.state()["state"] == "cancelled" and clean.read_bytes() == before
     time.sleep(0.3)
     assert not list(folder.glob("render-*"))
+
+# "Make these changes", with a stand-in for Claude Code that follows a plan written by the test.
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder).resolve()
+    code, tools = folder / "code", folder / "bin"
+    code.mkdir()
+    tools.mkdir()
+    film, clean = folder / "film.mp4", folder / "clean.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=blue:s=64x36:r=30:d=2", "-pix_fmt", "yuv420p", film)
+    clean.write_bytes(film.read_bytes())
+    (code / "colour.txt").write_text("blue")
+    script = code / "render.sh"
+    script.write_text("""#!/bin/sh
+c=$(cat "$(dirname "$0")/colour.txt")
+[ "$c" != broken ] || { echo "colour.txt: unknown colour"; exit 1; }
+ffmpeg -v error -y -f lavfi -i color=$c:s=64x36:r=30 -frames:v $(($3 - $2)) -pix_fmt yuv420p "$4"
+""")
+    script.chmod(0o755)
+    (tools / "claude").write_text(f"""#!{os.sys.executable}
+import json, os, sys, time
+from pathlib import Path
+here = Path({str(folder)!r})
+if sys.argv[1] == "auth":
+    print(json.dumps({{"loggedIn": not (here / "signed-out").exists()}})); sys.exit()
+with (here / "asked").open("a") as f:
+    f.write(json.dumps([sys.argv[1:], sys.stdin.read()]) + "\\n")
+plan = json.loads((here / "plan").read_text())
+step = plan.pop(0) if plan else {{}}
+(here / "plan").write_text(json.dumps(plan))
+for name, text in step.get("write", {{}}).items():
+    Path(name).write_text(text)
+time.sleep(step.get("sleep", 0))
+print(json.dumps({{"type": "assistant", "message": {{"content": [{{"type": "tool_use", "name": "Edit", "input": {{"file_path": "/x/colour.txt"}}}}]}}}}))
+print(json.dumps({{"type": "result", "is_error": "error" in step, "result": step.get("error", ""), "session_id": "s1",
+                   "structured_output": {{"notes": [{{"id": 1, "done": step.get("done", True), "reply": "It is red now."}}], "scenes": step.get("scenes", [])}}}}))
+""")
+    (tools / "claude").chmod(0o755)
+    os.environ["PATH"] = f"{tools}:{os.environ['PATH']}"
+    r = finitetimeline.Review(film, finitetimeline.probe(film))
+    r.path.write_text(json.dumps({"preview_film": "clean.mp4", "scenes": [{"name": "A", "from": 0, "to": 1}, {"name": "B", "from": 1, "to": 2}]}))
+    r.add({"text": "Make it red", "kind": "change", "scope": "moment", "t": 1.5})
+    helper = finitetimeline.Assistant(r, finitetimeline.Render(r, script), code)
+    original, first_code, first_script = clean.read_bytes(), helper.files(), script.read_text()
+
+    def act(*plan, wanted=None):
+        (folder / "asked").write_text("")
+        (folder / "plan").write_text(json.dumps(plan))
+        helper.start(wanted)
+        return wait(helper)
+
+    asked = lambda: [json.loads(line) for line in (folder / "asked").read_text().splitlines()]
+    untouched = lambda: helper.files() == first_code and clean.read_bytes() == original and r.load()["notes"][0]["status"] == "open"
+
+    # A change that breaks the build is sent back once, then previewed and checked. The script is protected.
+    state = act({"write": {"colour.txt": "broken"}}, {"write": {"colour.txt": "red", "render.sh": "#!/bin/sh\nexit 9\n"}, "scenes": ["A", "B"]}, {})
+    assert state["state"] == "done" and state["can_undo"] and "colour.txt" in state["message"], state
+    assert len(asked()) == 3 and "Make it red" in asked()[0][1] and "unknown colour" in asked()[1][1] and "--resume" in asked()[1][0]
+    assert "--restricted" in asked()[0][0] and "Bash" not in " ".join(asked()[0][0])
+    assert (code / "colour.txt").read_text() == "red" and script.read_text() == first_script
+    note = r.load()["notes"][0]
+    assert note["status"] == "done" and note["reply"] == "It is red now." and clean.read_bytes() != original
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", clean, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         check=True, capture_output=True).stdout
+    assert min(raw[::3]) > 128, "both scenes named in the answer should have been rendered again"
+
+    # Undo refuses to lose later work, then puts everything back.
+    (code / "colour.txt").write_text("green")
+    try:
+        helper.undo()
+        raise AssertionError("undid over later work")
+    except ValueError:
+        (code / "colour.txt").write_text("red")
+    helper.undo()
+    assert untouched() and "reply" not in r.load()["notes"][0] and not helper.state()["can_undo"]
+
+    # The scene the person asked to preview is rendered too, even when the notes are about another.
+    act({"write": {"colour.txt": "red"}}, {}, wanted=0)
+    first = subprocess.run(["ffmpeg", "-v", "error", "-i", clean, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           check=True, capture_output=True).stdout
+    assert first[0] > 128
+    helper.undo()
+    assert untouched()
+
+    # Failing, refusing and cancelling all leave the film as it was.
+    broken = {"write": {"colour.txt": "broken", "new.txt": "x"}}
+    assert act(broken, {"write": {"new.txt": "y"}}, {"write": {"new.txt": "z"}}, {"write": {"new.txt": "w"}})["state"] == "failed" and untouched()
+    assert "unknown colour" in helper.state()["message"]
+    assert act({"error": "Usage limit reached"})["state"] == "failed" and "Usage limit" in helper.state()["message"] and untouched()
+    state = act({"done": False})
+    assert state["state"] == "done" and "Nothing was changed" in state["message"] and untouched() and r.load()["notes"][0]["reply"]
+    (folder / "plan").write_text(json.dumps([{"write": {"colour.txt": "red"}, "sleep": 30}]))
+    helper.start()
+    time.sleep(1)
+    helper.cancel()
+    assert wait(helper)["state"] == "cancelled" and untouched()
+    (folder / "signed-out").touch()
+    try:
+        helper.start()
+        raise AssertionError("started while signed out")
+    except ValueError as e:
+        assert "claude auth login" in str(e)
 print("ok")

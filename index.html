@@ -24,6 +24,10 @@
   h1 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
   #top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
   #renders:not([hidden]) { display: flex; gap: 8px; }
+  .busy::before { content: ""; display: inline-block; width: .85em; height: .85em; margin-right: .55em; vertical-align: -.08em; border: 2px solid #fff5; border-top-color: var(--play); border-radius: 50%; animation: turn .9s linear infinite; }
+  .ready::before { content: "✓"; margin-right: .45em; color: var(--keep); font-weight: 700; }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .busy::before { animation-duration: 6s; } }
   #no-render { margin: 0 0 12px; }
   #progress { margin-bottom: 12px; }
   #progress p { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
@@ -49,6 +53,9 @@
     background: radial-gradient(circle, #fff 1.6px, #0000 2px) center / 8px 8px, #1a1a1ae6; }
   .caption:hover .grip, .caption.chosen .grip { visibility: visible; }
   .caption.chosen { outline: 1px dashed currentColor; outline-offset: 2px; }
+  /* Covers the picture only while the scene on screen is the one being rendered. */
+  #working:not([hidden]) { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #000a; pointer-events: none; text-align: center; }
+  #working b { font-size: 34px; line-height: 1.1; }
   #guide { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--play); pointer-events: none; }
   .words { outline: none; cursor: inherit; display: inline-block; min-width: .5em; }
   .words:empty::before { content: 'Add a caption'; opacity: .6; }
@@ -69,6 +76,10 @@
   #scenes { display: flex; gap: 2px; height: 66px; }
   .scene { min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--raised) center / cover; display: flex; align-items: flex-end; pointer-events: none; }
   .scene span { width: 100%; padding: 14px 4px 3px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(#0000, #000d); }
+  /* Rendering fills the scene from left to right. */
+  .scene { position: relative; }
+  .scene::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--filled, 0%); background: #6db8f24d; border-right: 2px solid var(--play); transition: width .5s linear; visibility: hidden; }
+  .scene.rendering::after { visibility: visible; }
   .scene.on { box-shadow: inset 0 0 0 2px var(--play); }
   #head { position: absolute; top: 8px; bottom: 0; width: 2px; margin-left: -1px; background: var(--play); pointer-events: none; }
   .tick { position: absolute; top: 0; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 0; border-radius: 50%; background: var(--c); }
@@ -85,6 +96,24 @@
   #message { min-height: 24px; margin: 8px 0 0; }
   #message.bad { color: var(--bad); }
   #message button { padding: 1px 8px; margin-left: 8px; }
+
+  dialog { width: min(480px, calc(100vw - 32px)); padding: 20px 22px; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+  dialog::backdrop { background: #000a; }
+  dialog p { margin: 10px 0 0; overflow-wrap: anywhere; }
+  dialog form { margin-top: 14px; }
+  dialog label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+  dialog .under { margin: 0 0 8px 25px; }
+  dialog input[type=text] { width: 100%; height: auto; padding: 8px 10px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
+  dialog .row { justify-content: flex-end; }
+  .main { background: var(--play); border-color: var(--play); color: #08131c; font-weight: 600; }
+  dialog ul { margin: 12px 0 0; padding-left: 20px; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+  dialog li + li { margin-top: 6px; }
+  #save-error { color: var(--bad); }
+
+  #assist { margin-top: 12px; }
+  #assist p { margin: 0; overflow-wrap: anywhere; }
+  #assist p.bad { color: var(--bad); }
+  #assist .acts button { font-size: inherit; padding: 7px 12px; }
 
   #notes { list-style: none; margin: 14px 0 0; padding: 0; }
   #notes li { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -107,8 +136,8 @@
       <h1 id="name">Loading the film</h1>
       <div id="renders" hidden>
         <button id="scene" type="button">Preview this scene</button>
-        <button id="whole-film" type="button">Render whole film</button>
-        <button id="cancel" type="button" hidden>Cancel render</button>
+        <button id="whole-film" type="button">Render whole film…</button>
+        <button id="cancel" type="button" hidden>Cancel</button>
       </div>
     </div>
     <p id="no-render" class="quiet" hidden>This page was started without a render script, so it cannot render. The README explains how to add one.</p>
@@ -119,6 +148,7 @@
       <div id="captions"></div>
       <div id="pins"></div>
       <div id="draft" class="pin" hidden></div>
+      <div id="working" aria-hidden="true" hidden><b class="num"></b><span class="busy"></span></div>
     </div>
     <div id="controls">
       <button id="play" type="button" class="icon" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
@@ -151,10 +181,36 @@
   <section id="side" aria-labelledby="heading">
     <h2 id="heading">Notes</h2>
     <p id="help" class="quiet"></p>
+    <div id="assist" hidden>
+      <p id="assist-text" role="status"></p>
+      <div class="acts">
+        <button id="act" type="button" class="main">Make these changes</button>
+        <button id="undo" type="button">Undo the last changes</button>
+      </div>
+    </div>
     <button id="copy" type="button" hidden>Copy request for your assistant</button>
     <ol id="notes"></ol>
   </section>
 </main>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <ul id="ask-notes"></ul>
+  <p id="ask-help" class="quiet"></p>
+  <div class="row"><button type="button" id="ask-cancel">Cancel</button><button type="button" id="ask-skip"></button><button type="button" id="ask-act" class="main"></button></div>
+</dialog>
+<dialog id="saveas" aria-labelledby="save-title">
+  <h2 id="save-title">Render whole film</h2>
+  <form id="save-form">
+    <label><input type="radio" name="to" value="new"> Save as a new file</label>
+    <div class="under"><input type="text" id="save-name" aria-label="File name" autocomplete="off" spellcheck="false"></div>
+    <label><input type="radio" name="to" value="replace"> <span id="replace-label"></span></label>
+    <div class="under quiet" id="replace-help"></div>
+    <p class="quiet" id="save-folder"></p>
+    <p id="save-error" role="alert"></p>
+    <div class="row"><button type="button" id="save-cancel">Cancel</button><button class="main">Start render</button></div>
+  </form>
+</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -200,7 +256,8 @@ async function refresh() {
   if (differs('scenes') || differs('version')) drawScenes();
   if (differs('titles')) drawCaptions();
   if (differs('notes')) drawNotes();
-  if (!old || differs('render') || differs('notes') || differs('can_preview')) drawRender();
+  if (differs('assistant') || differs('notes') || differs('render')) drawAssistant();
+  if (!old || differs('assistant') || differs('render') || differs('version') || differs('scenes') || differs('notes') || differs('can_preview')) drawRender();
   tick();
 }
 
@@ -354,34 +411,82 @@ function align(side) {
   changeCaption(c, { align: side, x: { left: margin, center: width / 2, right: width - margin }[side] }, 'Caption aligned.');
 }
 
+const openNotes = n => `${n === 1 ? 'One note is' : n + ' notes are'} still open. A render does not act on notes, so ${film.assistant ? 'press “Make these changes” first' : `ask your assistant to make the ${n === 1 ? 'change' : 'changes'} first`}.`;
+
+/* Shows a render on the picture and along the timeline. */
+function drawProgress() {
+  const r = film.render, busy = r?.state === 'running', first = film.scenes[0], end = film.scenes.at(-1)?.to;
+  [...$('scenes').children].forEach((e, i) => {
+    const s = film.scenes[i], mine = busy && (r.what === 'film' || r.scene === i);
+    const at = r?.what === 'film' ? first.from + (end - first.from) * r.percent / 100 : 0;
+    const part = r?.what === 'film' ? (at - s.from) / (s.to - s.from) * 100 : r?.percent;
+    e.classList.toggle('rendering', mine);
+    if (mine) e.style.setProperty('--filled', Math.min(Math.max(part, 0), 100) + '%');
+  });
+  const here = busy && r.what === 'scene' && film.scenes[r.scene] === sceneAt(video.currentTime);
+  $('working').hidden = !here;
+  if (!here) return;
+  const [number, step] = $('working').children;
+  number.textContent = r.step === 'render' ? r.percent + '%' : '';
+  step.textContent = r.step === 'prepare' ? 'Preparing' : r.step === 'finish' ? 'Adding it to the film' : 'Rendering ' + r.name;
+}
+
 const waiting = () => film.notes.filter(n => n.status !== 'done' && n.kind === 'change').length;
 
 function drawRender() {
   const r = film.render, busy = r?.state === 'running';
   $('renders').hidden = !r;
   $('no-render').hidden = !!r;
-  $('progress').hidden = !r || r.state === 'idle';
+  $('progress').hidden = !r || r.state === 'idle' && !assisting();
   if (!r) return;
-  $('scene').hidden = busy || !film.can_preview;
-  $('whole-film').hidden = busy;
-  $('cancel').hidden = !busy;
+  $('scene').hidden = busy || assisting() || !film.can_preview;
+  $('whole-film').hidden = busy || assisting();
+  $('cancel').hidden = !busy && !assisting();
   $('bar').hidden = !busy;
-  $('bar').value = r.percent || 0;
+  // With no value the bar shows that work is going on, but not how much.
+  if (busy && r.step === 'render') $('bar').value = r.percent; else $('bar').removeAttribute('value');
+  $('render-text').className = busy ? 'busy' : r.state === 'done' ? 'ready' : '';
+  document.title = (busy ? r.step === 'render' ? r.percent + '% ' : 'Rendering ' : '') + film.film + ', finiteTimeline';
+  drawProgress();
   $('progress').className = r.state === 'failed' ? 'bad' : '';
-  const left = r.percent > 4 ? Math.ceil(r.seconds * (100 - r.percent) / r.percent / 60) : 0;
+  const sec = r.percent > 4 ? r.seconds * (100 - r.percent) / r.percent : 0;
+  const left = sec > 90 ? `, about ${Math.ceil(sec / 60)} minutes left` : sec ? ', less than two minutes left' : '';
   const n = waiting();
-  $('render-text').textContent = !busy ? (r.state === 'failed' ? 'The render failed: ' : '') + (r.message || '')
-    : `Rendering ${r.name}, ${r.percent}%${left ? `, about ${left} min left` : ''}.`
-      + (n ? ` ${n === 1 ? 'One note is' : n + ' notes are'} still open, so your assistant may not have made ${n === 1 ? 'that change' : 'those changes'} yet.` : '');
+  $('render-text').textContent = (!busy ? (r.state === 'failed' ? 'The render failed: ' : '') + (r.message || '')
+    : r.step === 'prepare' ? `Preparing to render ${r.name}.`
+    : r.step === 'finish' ? 'Rendered. Saving the result.'
+    : `Rendering ${r.name}, ${r.percent}%${left}.`)
+    + (n && !assisting() && (busy || r.state === 'done') ? ' ' + openNotes(n) : '');
+  if (!assisting() || busy) return;
+  // Claude is at work between renders.
+  $('bar').hidden = false;
+  $('progress').className = '';
+  $('render-text').className = 'busy';
+  $('render-text').textContent = film.assistant.step + '.';
+  document.title = 'Working ' + document.title;
+}
+
+const assisting = () => film.assistant?.state === 'running';
+
+function drawAssistant() {
+  const a = film.assistant, busy = assisting();
+  $('assist').hidden = !a;
+  if (!a) return;
+  $('assist-text').textContent = busy ? a.step + '.' : a.message || '';
+  $('assist-text').className = busy ? 'busy' : a.state === 'failed' ? 'bad' : a.state === 'done' && a.message ? 'ready' : '';
+  $('act').hidden = busy || !waiting();
+  $('act').disabled = film.render?.state === 'running';
+  $('undo').hidden = !a.can_undo;
 }
 
 function drawNotes() {
-  $('copy').hidden = !film.notes.some(n => n.status !== 'done');
+  $('copy').hidden = !!film.assistant || !film.notes.some(n => n.status !== 'done');
   const notes = [...film.notes].sort((a, b) => a.t - b.t);
   const open = notes.filter(n => n.status !== 'done').length;
   $('heading').textContent = notes.length ? `Notes, ${open} open` : 'Notes';
   $('help').textContent = notes.length
-    ? 'Your assistant changes the film from these notes. Copy the request below and paste it to them. Then preview the scene to see the result.'
+    ? film.assistant ? 'Claude Code can change the film from your open notes and show you the result.'
+      : 'Your assistant changes the film from these notes. Copy the request below and paste it to them. Then preview the scene to see the result.'
     : 'No notes yet. Pause the film, click the part of the picture you mean, and type what you want.';
   $('notes').replaceChildren(...notes.map(n => {
     const done = n.status === 'done';
@@ -436,6 +541,7 @@ function tick() {
   $('strip').setAttribute('aria-valuenow', t.toFixed(1));
   $('strip').setAttribute('aria-valuetext', `${clock(t)}, ${scene.name}`);
   [...$('scenes').children].forEach((e, i) => e.classList.toggle('on', film.scenes[i] === scene));
+  drawProgress();
   $('draft').hidden = !spot;
   if (spot) place($('draft'), spot);
   $('pins').replaceChildren(...film.notes.filter(n => n.spot && n.status !== 'done' && Math.abs(n.t - t) < .4).map(n => {
@@ -489,9 +595,51 @@ const scrub = e => { const r = strip.getBoundingClientRect(); seek((e.clientX - 
 strip.onpointerdown = e => { if (!film || e.target.classList.contains('tick')) return; strip.setPointerCapture(e.pointerId); scrub(e); };
 strip.onpointermove = e => { if (strip.hasPointerCapture(e.pointerId)) scrub(e); };
 
-$('scene').onclick = () => run(() => api('render', { what: 'scene', scene: film.scenes.indexOf(sceneAt(video.currentTime)) }));
-$('whole-film').onclick = () => run(() => api('render', { what: 'film' }));
+/* A render shows only what is in the code, so ask about notes nobody has acted on yet. */
+function askFirst(skip, go) {
+  const open = film.notes.filter(n => n.status !== 'done' && n.kind === 'change'), n = open.length;
+  if (!n) return go();
+  const scene = film.scenes.indexOf(sceneAt(video.currentTime)), claude = !!film.assistant;
+  $('ask-title').textContent = n === 1 ? 'One change has not been made yet' : `${n} changes have not been made yet`;
+  $('ask-notes').replaceChildren(...open.map(x => el('li', '', x.text)));
+  $('ask-help').textContent = claude ? `Claude Code can make ${n === 1 ? 'it' : 'them'} now and then show you a preview.`
+    : `Ask your assistant to make ${n === 1 ? 'it' : 'them'} first, or continue without ${n === 1 ? 'it' : 'them'}.`;
+  $('ask-act').textContent = claude ? n === 1 ? 'Make the change' : 'Make the changes' : 'Copy request';
+  $('ask-skip').textContent = skip;
+  $('ask-act').onclick = () => { $('ask').close(); if (claude) run(() => api('assist', { scene })); else $('copy').click(); };
+  $('ask-skip').onclick = () => { $('ask').close(); go(); };
+  $('ask').showModal();
+  $('ask-act').focus();
+}
+$('ask-cancel').onclick = () => $('ask').close();
+$('scene').onclick = () => askFirst('Preview without', () => run(() => api('render', { what: 'scene', scene: film.scenes.indexOf(sceneAt(video.currentTime)) })));
+$('whole-film').onclick = () => askFirst('Render without', saveAs);
+function saveAs() {
+  const { name, folder, can_replace } = film.render.output;
+  $('save-form').reset();
+  $('save-form').to.value = 'new';
+  $('save-name').value = name;
+  $('save-form').to[1].disabled = !can_replace;
+  $('replace-label').textContent = 'Replace ' + film.film;
+  $('replace-help').textContent = can_replace ? 'The present version is deleted, but only after the new one has rendered without errors.'
+    : 'Not possible for this film, because the page plays this same file without captions.';
+  $('save-folder').textContent = 'Folder: ' + folder;
+  $('save-error').textContent = '';
+  $('saveas').showModal();
+}
+$('save-name').onfocus = () => { $('save-form').to.value = 'new'; };
+$('save-cancel').onclick = () => $('saveas').close();
+$('save-form').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api('render', { what: 'film', name: $('save-name').value, replace: $('save-form').to.value === 'replace' });
+    $('saveas').close();
+    await refresh();
+  } catch (err) { $('save-error').textContent = err.message; }
+};
 $('cancel').onclick = () => run(() => api('cancel', {}));
+$('act').onclick = () => run(() => api('assist', {}));
+$('undo').onclick = () => run(() => api('undo', {}));
 $('copy').onclick = async () => {
   const request = `Act on my review notes in ${film.path}`;
   try { await navigator.clipboard.writeText(request); say('Copied. Paste it to your assistant.'); }
@@ -517,7 +665,7 @@ $('text').onkeydown = e => {
   if (e.key === 'Escape') { spot = null; tick(); $('text').blur(); }
 };
 addEventListener('keydown', e => {
-  if (!film || e.metaKey || e.ctrlKey || e.altKey || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
+  if (!film || $('saveas').open || $('ask').open || e.metaKey || e.ctrlKey || e.altKey || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
   const act = { ' ': toggle, ArrowLeft: () => step(e.shiftKey ? -Math.round(film.fps) : -1), ArrowRight: () => step(e.shiftKey ? Math.round(film.fps) : 1), n: () => $('text').focus() }[e.key];
   if (act) { e.preventDefault(); act(); }
@@ -525,7 +673,13 @@ addEventListener('keydown', e => {
 
 refresh().catch(e => say(e.message, true));
 // Picks up replies from the assistant and new renders.
-setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 3000);
+(function poll() {
+  const busy = film?.render?.state === 'running' || film?.assistant?.state === 'running';
+  setTimeout(async () => {
+    if (busy || !document.hidden) await refresh().catch(() => {});
+    poll();
+  }, busy ? 700 : 3000);
+})();
 </script>
 </body>
 </html>

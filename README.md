@@ -15,15 +15,38 @@ contains none of their code.
 
 ## Try it
 
-You need Python 3.9 or later and ffmpeg. There is nothing else to install.
-
 ```bash
 brew install ffmpeg
 ```
 
 ```bash
-python3 finitetimeline.py examples/demo.mp4
+./demo.sh
 ```
+
+This opens a 7 second film for you to play with. It works on a copy in a folder called
+`my-demo`. Delete that folder to start again.
+
+How much you can do depends on what you have installed:
+
+| You have | You can |
+|---|---|
+| Python 3.9 or later, and ffmpeg | Play the film, leave notes, edit and move captions |
+| [Bloodshot](https://github.com/anomalyco/bloodshot) as well | Preview scenes and render the film |
+| [Claude Code](https://code.claude.com/docs) as well, signed in to your own account | Have your notes turned into changes |
+
+The demo needs Bloodshot's source folder. The ready-made `bloodshot` command is not enough on its
+own. On a Mac with Apple Silicon and macOS 15 or later, install Apple's command line tools, then:
+
+```bash
+git clone https://github.com/anomalyco/bloodshot.git ~/bloodshot
+```
+
+```bash
+cd ~/bloodshot && ./scripts/bloodshot setup
+```
+
+`demo.sh` looks for Bloodshot in `~/bloodshot`, and in a `bloodshot` folder next to this one. If
+yours is somewhere else, run `BLOODSHOT=/path/to/bloodshot ./demo.sh`.
 
 The page opens in your browser. It only accepts connections from your own computer, and
 nothing is uploaded.
@@ -36,9 +59,10 @@ without clicking. Each note is saved with its time, frame, scene and spot.
 "Change this" asks for something different. "Keep this" protects a part you like, so that it
 is not altered while something else is being fixed.
 
-When you have finished, press "Copy request for your assistant" and paste it to an assistant
-that can edit your film's code. [AGENTS.md](AGENTS.md) tells it how to use the notes. Its
-replies appear on the page.
+When you have finished, press "Make these changes" and Claude Code does the work. That needs
+some setup, which is described [below](#letting-claude-code-make-the-changes). Without it, press
+"Copy request for your assistant" and paste the request to any assistant that can edit your
+film's code. [AGENTS.md](AGENTS.md) tells it how to use the notes. Replies appear on the page.
 
 | Key | What it does |
 |---|---|
@@ -74,25 +98,38 @@ python3 finitetimeline.py film.mp4 --render render.sh
 ```
 
 "Preview this scene" renders a quick copy of the scene you are looking at and puts it in the
-caption-free copy. "Render whole film" makes the finished film, with captions. It is saved as a
-new file beside the old one, so nothing is replaced.
+caption-free copy. "Render whole film" makes the finished film, with captions. You choose whether
+to save it under a new name or replace the film you are reviewing. The old film is kept until the
+new one has rendered without errors. Progress shows on the picture and along the timeline.
 
-A render uses the film's code as it is now. It does not act on your notes. Your assistant has
-to change the code first, and the page warns you if notes are still open.
+A render uses the film's code as it is now. If your notes ask for changes that nobody has made
+yet, the page asks about them first.
 
-To try it, install [Bloodshot](https://github.com/anomalyco/bloodshot) and start the demo with
-its own script. `BLOODSHOT` is the folder you installed it in.
-
-```bash
-BLOODSHOT=~/bloodshot python3 finitetimeline.py examples/demo.mp4 --render examples/demo/render.sh
-```
-
-The demo's code is in [examples/demo](examples/demo). Ask your assistant for a change, then
-preview the scene. On an Apple Silicon Mac a preview takes about 20 seconds. The script copies the
-demo's code into your Bloodshot folder, under `src/examples/studies/finitetimeline_demo`.
+`demo.sh` sets this up for the demo, where a preview takes about 20 seconds. The demo's code is
+copied into your Bloodshot folder, under `src/examples/studies/finitetimeline_demo`.
 
 For your own film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh).
 The script is only ever taken from the command line. Do not run one you have not read.
+
+## Letting Claude Code make the changes
+
+Install [Claude Code](https://code.claude.com/docs) and sign in once with `claude auth login`.
+Then start the page with `--render`, and with `--code` naming the folder that holds your film's
+code.
+
+"Make these changes" sends Claude Code your open notes and a still from each one. It edits the
+code. The page renders the scenes that changed and shows Claude the result, so that it can
+correct itself. If the code no longer builds, Claude gets the error and tries again. It stops
+after four rounds. If it fails or you cancel, the code and the preview go back to how they were.
+"Undo the last changes" does the same after a success, until you close the page's program.
+
+Claude Code uses your own account, and its usage counts towards your own plan. Your notes, the
+stills and the code it reads are sent to Anthropic.
+
+Claude can only read and edit files in the folder you name. It cannot run commands or use the
+web, and it cannot change your render script. The code it writes does run when the scene is
+rendered. Read the notes before you press the button if the notes file came from somebody else.
+Do not edit the code yourself while it is working, because a cancelled run puts the old code back.
 
 ## The files
 

@@ -6,13 +6,13 @@
       "name": "2026",
       "from": 0,
       "to": 1.875,
-      "source": "examples/demo/main.blood"
+      "source": "demo/main.blood"
     },
     {
       "name": "2027 sunrise",
       "from": 1.875,
       "to": 7.25,
-      "source": "examples/demo/main.blood for timing, examples/demo/shaders.blood for the picture"
+      "source": "demo/main.blood for timing, demo/shaders.blood for the picture"
     }
   ],
   "notes": []

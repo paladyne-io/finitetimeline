@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """finiteTimeline: review a film in the browser and save notes that an AI assistant can act on.
 
-    python3 finitetimeline.py film.mp4 [--render SCRIPT] [--port 8127] [--no-open]
+    python3 finitetimeline.py film.mp4 [--render SCRIPT [--code FOLDER]] [--port 8127] [--no-open]
 
 Notes are saved next to the film, in film.review.json. Python standard library only;
 ffprobe and ffmpeg must be installed. The page is only reachable from this computer.
@@ -15,8 +15,13 @@ relative to the notes file:
 called as  SCRIPT preview|film FIRST END OUT  and writes frames FIRST up to END to OUT.
 "preview" is a quick copy without captions, and "film" is the finished film with them. It is
 only ever taken from the command line, because a notes file may come from somebody else.
+
+--code names the folder with your film's code, which turns on "Make these changes". That runs
+the Claude Code installed on this computer, with the account it is signed in to. It can read
+and edit files in that folder, and nothing else: it has no commands and no web access.
 """
 import argparse
+import collections
 import json
 import math
 import os
@@ -190,15 +195,47 @@ class Render:
     def __init__(self, review, script):
         self.review, self.script = review, script
         self.process, self.status = None, {"state": "idle"}
+        self.log = collections.deque(maxlen=60)
 
     def state(self):
         status = dict(self.status)
         if status["state"] == "running":
             status["seconds"] = int(time.time() - status.pop("began"))
-        return status
+        return {**status, "output": self.output()}
 
-    def start(self, what, index=None):
-        film = self.review
+    def can_replace(self):
+        """The page may be playing the film itself as its caption-free copy. A finished film,
+        with captions, must not take that copy's place."""
+        clean = self.review.linked("preview_film")
+        return not (clean and clean.samefile(self.review.film))
+
+    def output(self):
+        """What the page needs for its save choices, with the next free name: film_v2, film_v3."""
+        film = self.review.film
+        found = re.fullmatch(r"(.+_v)(\d+)", film.stem)
+        base, n = (found[1], int(found[2]) + 1) if found else (film.stem + "_v", 2)
+        while film.with_name(f"{base}{n}.mp4").exists():
+            n += 1
+        return {"name": f"{base}{n}.mp4", "folder": str(film.parent), "can_replace": self.can_replace()}
+
+    def destination(self, name, replace):
+        film = self.review.film
+        if replace is True:
+            if not self.can_replace():
+                raise ValueError(f"{film.name} cannot be replaced, because the page needs it without captions.")
+            return film
+        name = name.strip() if isinstance(name, str) else ""
+        if not name.lower().endswith(".mp4"):
+            name += ".mp4"
+        if name.startswith(".") or len(name) > 200 or re.search(r"[/\\:\x00-\x1f]", name):
+            raise ValueError("Use a plain file name, without slashes or colons.")
+        path = film.with_name(name)
+        if path.exists():
+            raise ValueError(f"{name} already exists. Choose another name.")
+        return path
+
+    def start(self, what, index=None, name=None, replace=False):
+        film, path = self.review, None
         with LOCK:
             if self.status["state"] == "running":
                 raise ValueError("A render is already running.")
@@ -209,37 +246,49 @@ class Render:
                     raise ValueError("That scene is no longer in the film.")
                 if not film.linked("preview_film"):
                     raise ValueError("A scene preview needs a caption-free copy of the film.")
-                name = scenes[index]["name"]
+                label = scenes[index]["name"]
                 first, end = (min(round(scenes[index][k] * film.info["fps"]), total) for k in ("from", "to"))
             elif what == "film":
-                name, first, end = "the whole film", 0, total
+                path = self.destination(name, replace)
+                label, index, first, end = "the whole film", None, 0, total
             else:
                 raise ValueError("Unknown kind of render.")
-            self.status = {"state": "running", "what": what, "name": name, "percent": 0, "began": time.time()}
-        threading.Thread(target=self.run, args=(what, first, end, total), daemon=True).start()
+            self.status = {"state": "running", "what": what, "name": label, "scene": index,
+                           "step": "prepare", "percent": 0, "began": time.time()}
+        thread = threading.Thread(target=self.run, args=(what, first, end, total, path), daemon=True)
+        thread.start()
+        return thread
 
-    def run(self, what, first, end, total):
+    def run(self, what, first, end, total, path):
         folder = Path(tempfile.mkdtemp(prefix="render-", dir=self.review.film.parent))
         out, last = folder / "out.mp4", ""
+        self.log.clear()
         try:
             command = [str(self.script), "preview" if what == "scene" else "film", str(first), str(end), str(out)]
             self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                             errors="replace", start_new_session=True)
             for line in self.process.stdout:
                 last = line.strip() or last
+                self.log.append(line)
                 if found := re.search(r"(\d+)/(\d+)", line):
                     done = min(99, int(100 * int(found[1]) / max(int(found[2]), 1)))
                     self.status["percent"] = max(self.status["percent"], done)
+                    self.status["step"] = "render"
             if self.process.wait() or not out.is_file():
                 raise ValueError(last or "The render script wrote no film.")
+            self.status["step"] = "finish"
             if what == "scene":
                 self.splice(folder, out, first, end, total)
                 message = "The preview is up to date."
             else:
-                film = self.review.film
-                path = film.with_name(f"{film.stem}_{time.strftime('%Y%m%d-%H%M%S')}.mp4")
+                if path != self.review.film and path.exists():
+                    # Something else took the name while this was rendering.
+                    path = path.with_name(f"{path.stem}_{time.strftime('%Y%m%d-%H%M%S')}.mp4")
+                fresh = probe(out)
                 os.replace(out, path)
-                message = f"Saved as {path.name}, next to the film you are reviewing."
+                if path == self.review.film:
+                    self.review.info = fresh
+                message = f"Saved as {path.name} in {path.parent}."
             self.status = {**self.status, "state": "done", "message": message}
         except (OSError, ValueError, subprocess.CalledProcessError) as e:
             if self.status["state"] == "running":
@@ -283,10 +332,257 @@ class Render:
                 pass
 
 
+class Cancelled(Exception):
+    pass
+
+
+class Assistant:
+    """Has Claude Code act on the open notes, previews the result, and can undo it."""
+
+    ANSWER = {"type": "object", "required": ["notes", "scenes"], "properties": {
+        "scenes": {"type": "array", "items": {"type": "string"}}, "notes": {"type": "array", "items": {
+        "type": "object", "required": ["id", "done", "reply"], "properties": {
+            "id": {"type": "integer"}, "done": {"type": "boolean"}, "reply": {"type": "string"}}}}}}
+    ROUNDS = 4
+
+    def __init__(self, review, render, code):
+        self.review, self.render, self.code = review, render, code
+        self.process, self.cancelled, self.last = None, False, None
+        self.status = {"state": "idle"}
+
+    def running(self):
+        return self.status["state"] == "running"
+
+    def state(self):
+        return {**self.status, "can_undo": bool(self.last) and not self.running()}
+
+    def files(self):
+        return {p.relative_to(self.code): p.read_bytes() for p in sorted(self.code.rglob("*"))
+                if p.is_file() and not p.is_symlink() and not any(x.startswith(".") for x in p.relative_to(self.code).parts)}
+
+    def restore(self, before):
+        now = self.files()
+        for name in now.keys() - before.keys():
+            (self.code / name).unlink()
+        for name, content in before.items():
+            if now.get(name) != content:
+                (self.code / name).parent.mkdir(parents=True, exist_ok=True)
+                (self.code / name).write_bytes(content)
+
+    @staticmethod
+    def environment():
+        """When this page was itself started from Claude Code, leave that session's settings behind."""
+        inside = "CLAUDECODE" in os.environ
+        return {k: v for k, v in os.environ.items() if not (inside and k.startswith(("CLAUDE", "ANTHROPIC_")))}
+
+    def start(self, wanted=None):
+        """`wanted` is a scene to preview as well, even if no note is about it."""
+        if not shutil.which("claude"):
+            raise ValueError("Claude Code is not installed on this computer. See https://code.claude.com/docs")
+        if not self.review.linked("preview_film"):
+            raise ValueError("This needs a caption-free copy of the film, to show you the result.")
+        check = subprocess.run(["claude", "auth", "status"], capture_output=True, text=True, env=self.environment())
+        if re.search(r'"loggedIn":\s*false', check.stdout):
+            raise ValueError("Claude Code is not signed in. Run “claude auth login” in Terminal, then try again.")
+        with LOCK:
+            if self.running() or self.render.status["state"] == "running":
+                raise ValueError("Something is already running. Wait for it to finish, or cancel it.")
+            notes = [n for n in self.review.load()["notes"] if n["status"] == "open" or n["kind"] == "keep"]
+            if not any(n["kind"] == "change" for n in notes):
+                raise ValueError("There are no open notes asking for a change.")
+            self.cancelled = False
+            self.status = {"state": "running", "step": "Reading your notes"}
+        threading.Thread(target=self.run, args=(notes, wanted), daemon=True).start()
+
+    def run(self, notes, wanted):
+        clean = self.review.linked("preview_film")
+        folder = Path(tempfile.mkdtemp(prefix="finitetimeline-"))
+        before = self.files()
+        shutil.copy2(clean, folder / "before.mp4")
+        frames = folder.resolve() / "frames"
+        frames.mkdir()
+        try:
+            answers = self.work(notes, frames, wanted)
+            after = self.files()
+            finished = {a["id"]: a for a in answers}
+            with LOCK:
+                data = self.review.load()
+                for n in data["notes"]:
+                    if a := finished.get(n["id"]):
+                        n["reply"] = str(a["reply"])[:1000]
+                        if a["done"] is True and after != before:
+                            n["status"] = "done"
+                self.review.save(data)
+            if after == before:
+                self.status = {"state": "done", "message": "Nothing was changed. The replies on your notes say why."}
+                return
+            if self.last:
+                shutil.rmtree(self.last["folder"], ignore_errors=True)
+            self.last = {"folder": folder, "before": before, "after": after, "clean": clean,
+                         "stamp": clean.stat().st_mtime_ns, "ids": [i for i, a in finished.items() if a["done"] is True]}
+            changed = sorted(str(k) for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+            self.status = {"state": "done", "message": f"Changed {', '.join(changed)}. The preview shows the result."}
+        except Exception as e:  # whatever went wrong, the film must be as it was
+            self.restore(before)
+            shutil.copy2(folder / "before.mp4", folder / "back.mp4")
+            shutil.move(folder / "back.mp4", clean)
+            self.status = {"state": "cancelled", "message": "Cancelled. The film is as it was."} if isinstance(e, Cancelled) \
+                else {"state": "failed", "message": f"{str(e).strip()[-500:]} The film is as it was."}
+        finally:
+            self.process = None
+            if not self.last or self.last["folder"] != folder:
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def work(self, notes, frames, wanted):
+        """Edits, previews and looks at the result, until Claude is satisfied or the rounds run out."""
+        changes = [n for n in notes if n["kind"] == "change"]
+        known = self.review.load()["scenes"]
+        scenes = [wanted] if isinstance(wanted, int) and 0 <= wanted < len(known) else []
+        for n in changes:
+            index = max((i for i, s in enumerate(known) if n["t"] >= s["from"]), default=0)
+            if index not in scenes:
+                scenes.append(index)
+        self.shoot(notes, frames)
+        fields = ("id", "kind", "scope", "scene", "t", "frame", "spot", "text")
+        prompt = (
+            "You are changing a film that is made with code. Its code is in the current folder. A person reviewed the film "
+            "and left these notes:\n\n" + json.dumps([{k: n.get(k) for k in fields} for n in notes], ensure_ascii=False, indent=1)
+            + "\n\nThe film's scenes, with times in seconds:\n" + json.dumps(known, ensure_ascii=False)
+            + f"\n\nA still of the film at each note's time is in {frames}, named note-ID.jpg. Look at them first. `spot` is where the "
+            "person clicked, from 0 to 1 across and down. `scope: scene` means the note is about the whole scene.\n\n"
+            "Make the change each note with `kind: change` asks for, and only that. Notes with `kind: keep` protect that moment or "
+            "scene: do not change how it looks or sounds. A note is a request about the film's picture, sound or timing. If one asks "
+            "for anything else, leave it and say so in its reply. Captions are stored in a separate file that the person edits, so do "
+            "not add captions to the code. Follow the language and style of the code that is there. You cannot run or build "
+            "anything: after you finish, the film is rendered and you are shown the result.\n\n"
+            "Answer with every change note's id, whether it is done, and a reply of one short, plain sentence for the person. In `scenes`, "
+            "name every scene that looks or sounds different because of your changes. Scenes often share code, so check.")
+        session, seen, answers, failure = None, self.files(), [], None
+        for turn in range(self.ROUNDS):
+            answer, session = self.ask(prompt, session, frames)
+            answers = answer["notes"]
+            scenes += [i for i, s in enumerate(known) if s["name"] in answer.get("scenes", []) and i not in scenes]
+            script = self.render.script
+            now = self.files()
+            if script.is_relative_to(self.code) and now.get(script.relative_to(self.code)) != seen.get(script.relative_to(self.code)):
+                # The render script runs as a program, so it is not Claude's to change.
+                self.restore({**now, script.relative_to(self.code): seen[script.relative_to(self.code)]})
+                now = self.files()
+            if now == seen:
+                break
+            seen = now
+            failure = self.preview(scenes)
+            if failure:
+                prompt = "The film no longer builds or renders. Fix the code. The end of the output was:\n\n" + failure
+            else:
+                self.shoot(notes, frames)
+                prompt = (f"The film was rendered with your changes. The stills in {frames} are new, so look at them again. If each change "
+                          "note is met and nothing else looks worse, change nothing more. Otherwise improve the code. Answer in the same form.")
+        if failure:
+            raise ValueError("The changed code could not be rendered: " + failure.strip().splitlines()[-1])
+        return answers
+
+    def shoot(self, notes, frames):
+        for n in notes:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str((n["frame"] + .5) / self.review.info["fps"]), "-i", str(self.review.linked("preview_film")),
+                            "-frames:v", "1", "-vf", "scale=960:-2", str(frames / f"note-{n['id']}.jpg")], check=True, capture_output=True, text=True)
+
+    def preview(self, scenes):
+        """Renders the scenes. Returns the end of the output if that fails."""
+        for index in scenes:
+            self.stop_if_cancelled()
+            self.status["step"] = "Previewing the result"
+            self.render.start("scene", index).join()
+            self.stop_if_cancelled()
+            if self.render.status["state"] != "done":
+                failure = ("".join(self.render.log) or self.render.status.get("message", ""))[-6000:]
+                self.render.status = {"state": "idle"}  # Claude gets a chance to fix it, so do not alarm anyone yet
+                return failure
+        return None
+
+    def ask(self, prompt, session, frames):
+        self.stop_if_cancelled()
+        self.status["step"] = "Checking the result" if session else "Working out the changes"
+        command = ["claude", "-p", "--restricted", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Edit,Write,Glob,Grep",
+                   "--permission-mode", "acceptEdits", "--add-dir", str(frames), "--max-turns", "60", "--verbose",
+                   "--output-format", "stream-json", "--json-schema", json.dumps(self.ANSWER)]
+        if session:
+            command += ["--resume", session]
+        self.process = subprocess.Popen(command, cwd=self.code, env=self.environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
+        if self.cancelled:
+            self.cancel()
+        result, last = None, ""
+        try:
+            self.process.stdin.write(prompt)
+            self.process.stdin.close()
+        except BrokenPipeError:
+            pass
+        for line in self.process.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                last = line.strip() or last
+                continue
+            if event.get("type") == "result":
+                result = event
+            elif event.get("type") == "assistant":
+                for part in event.get("message", {}).get("content", []):
+                    name = Path(str((part.get("input") or {}).get("file_path", ""))).name if part.get("type") == "tool_use" else ""
+                    if name:
+                        verb = {"Edit": "Changing", "Write": "Changing"}.get(part.get("name"), "Looking at")
+                        self.status["step"] = f"{verb} {'the picture' if name.endswith('.jpg') else name}"
+        self.process.wait()
+        self.stop_if_cancelled()
+        if not result or result.get("is_error"):
+            raise ValueError("Claude Code stopped: " + str((result or {}).get("result") or (result or {}).get("subtype") or last or "no answer") + ".")
+        answer = result.get("structured_output")
+        if not isinstance(answer, dict) or not isinstance(answer.get("notes"), list):
+            raise ValueError("Claude Code gave no usable answer.")
+        return answer, result["session_id"]
+
+    def stop_if_cancelled(self):
+        if self.cancelled:
+            raise Cancelled
+
+    def cancel(self):
+        self.cancelled = True
+        process = self.process
+        if process and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        self.render.cancel()
+
+    def undo(self):
+        with LOCK:
+            last = self.last
+            if not last or self.running() or self.render.status["state"] == "running":
+                raise ValueError("There is nothing to undo at the moment.")
+            if self.files() != last["after"]:
+                raise ValueError("The code has been changed since then, and Undo would lose that work.")
+            self.restore(last["before"])
+            message = "Undone. The film is as it was, and the notes are open again."
+            if last["clean"].stat().st_mtime_ns == last["stamp"]:
+                shutil.move(last["folder"] / "before.mp4", last["clean"])
+            else:
+                message = "The code is as it was. Preview the scene to see it."
+            data = self.review.load()
+            for n in data["notes"]:
+                if n["id"] in last["ids"]:
+                    n["status"] = "open"
+                    n.pop("reply", None)
+            self.review.save(data)
+            shutil.rmtree(last["folder"], ignore_errors=True)
+            self.last, self.status = None, {"state": "done", "message": message}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     review = None
     render = None
+    assistant = None
 
     def log_message(self, *args):
         pass
@@ -319,7 +615,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/":
                 self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/api/review":
-                self.reply(200, {**self.review.state(), "render": self.render.state() if self.render else None})
+                self.reply(200, {**self.review.state(), "render": self.render.state() if self.render else None,
+                                 "assistant": self.assistant.state() if self.assistant else None})
             elif path == "/film":
                 self.send_film()
             elif path.startswith("/thumb/") and path[7:].isdigit():
@@ -347,11 +644,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.review.add(body))
             elif path == "/api/change":
                 self.reply(200, self.review.change(body.get("id"), body.get("status")))
+            elif path == "/api/assist" and self.assistant:
+                self.assistant.start(body.get("scene"))
+                self.reply(200, {})
+            elif path == "/api/undo" and self.assistant:
+                self.assistant.undo()
+                self.reply(200, {})
             elif path == "/api/render" and self.render:
-                self.render.start(body.get("what"), body.get("scene"))
+                if self.assistant and self.assistant.running():
+                    raise ValueError("Claude is still changing the film.")
+                self.render.start(body.get("what"), body.get("scene"), body.get("name"), body.get("replace"))
                 self.reply(200, {})
             elif path == "/api/cancel" and self.render:
-                self.render.cancel()
+                (self.assistant if self.assistant and self.assistant.running() else self.render).cancel()
                 self.reply(200, {})
             elif path == "/api/caption":
                 self.reply(200, self.review.caption(body))
@@ -390,6 +695,7 @@ def main():
     ap = argparse.ArgumentParser(description="Review a film and save notes next to it.")
     ap.add_argument("film", type=Path)
     ap.add_argument("--render", type=Path, metavar="SCRIPT", help="a program that renders your film")
+    ap.add_argument("--code", type=Path, metavar="FOLDER", help="the folder with your film's code, for Claude Code to edit")
     ap.add_argument("--port", type=int, default=8127)
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     args = ap.parse_args()
@@ -397,13 +703,20 @@ def main():
         ap.error(f"no such film: {args.film}")
     if args.render and not os.access(args.render, os.X_OK):
         ap.error(f"the render script is missing or is not executable: {args.render}")
+    if args.code and not (args.render and args.code.is_dir()):
+        ap.error("--code needs an existing folder, and a --render script to show the result")
     for tool in ("ffprobe", "ffmpeg"):
         if not shutil.which(tool):
             ap.error(f"{tool} was not found. On a Mac, install it with: brew install ffmpeg")
     Handler.review = Review(args.film.resolve(), probe(args.film))
     if args.render:
         Handler.render = Render(Handler.review, args.render.resolve())
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    if args.code:
+        Handler.assistant = Assistant(Handler.review, Handler.render, args.code.resolve())
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError as e:
+        ap.error(f"port {args.port} cannot be used ({e.strerror}). Another review page may be running. Stop it, or add --port {args.port + 1}")
     print(f"Review page: http://localhost:{args.port}\nNotes file:  {Handler.review.path}", flush=True)
     if not args.no_open:
         webbrowser.open(f"http://localhost:{args.port}")
@@ -413,7 +726,11 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        if Handler.render:
+        if Handler.assistant and Handler.assistant.running():
+            Handler.assistant.cancel()
+            while Handler.assistant.running():
+                time.sleep(0.1)
+        elif Handler.render:
             Handler.render.cancel()
 
 

@@ -22,7 +22,11 @@ page edits that file directly. Do not copy their text into the film's source.
 Flashing images can cause seizures. Before calling a Bloodshot film ready to publish, run
 `./scripts/bloodshot qa --video <film>` and fix any flash violation.
 
-The demo film's code is in `examples/demo`. Edit it there. `render.sh` copies it into Bloodshot
+The demo film's code is in `examples/demo`, and `demo.sh` plays from a copy of it in `my-demo`. For a
+note on the demo, edit the copy. `render.sh` copies it into Bloodshot
 each time, so changes made to that copy are lost.
+
+The "Make these changes" button runs Claude Code with the rules in `Assistant.work`, not this file.
+Keep the two in step.
 
 Run `python3 test_finitetimeline.py` after changing this tool.

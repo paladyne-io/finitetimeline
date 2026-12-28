@@ -7,3 +7,6 @@ __pycache__/
 *.review.json
 !examples/demo.mp4
 !examples/demo.review.json
+
+# Your copy of the demo, made by demo.sh.
+/my-demo/
