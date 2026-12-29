@@ -24,7 +24,7 @@ This is the easiest way. Open Claude Code on your Mac and paste this:
 
 Claude checks what is installed, explains what each part is for, and asks before it installs or
 updates anything. If you have everything already, it says so. Then it opens the welcome page, where
-you can try a 7 second demo or create a new movie.
+you can try an 11 second demo or create a new movie.
 
 | Where you paste it | Does it work? |
 |---|---|

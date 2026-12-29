@@ -420,7 +420,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert post("/api/open", {"id": "../demo"})[0] == 400
     assert post("/api/open", {"id": "demo"})[0] == 200 and studio.DEMO.is_dir()
     shown = json.loads(call(base + "/api/review")[1])
-    assert shown["demo"] and len(shown["scenes"]) == 2 and shown["titles"]["captions"]
+    assert shown["demo"] and len(shown["scenes"]) == 3 and shown["title"] == "Demo" and shown["titles"]["captions"] and not shown["notes"]
 
 # Setup compares versions by number, not by letter.
 assert start.older("2.1.9", "2.1.10") and not start.older("10.0", "9.9") and not start.older("", "1.0")

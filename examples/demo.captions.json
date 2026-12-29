@@ -4,11 +4,11 @@
   "captions": [
     {
       "id": "start",
-      "text": "Click this caption to change it.",
+      "text": "We are standing at the edge of forever",
       "from_ms": 300,
       "to_ms": 1800,
-      "x": 64,
-      "y": 444,
+      "x": 480.0,
+      "y": 341.4,
       "size": 30,
       "weight": 600,
       "ink": [
@@ -16,11 +16,11 @@
         245,
         250
       ],
-      "align": "left"
+      "align": "center"
     },
     {
       "id": "drag",
-      "text": "Drag this one somewhere else.",
+      "text": "",
       "from_ms": 2300,
       "to_ms": 4400,
       "x": 480,
@@ -36,10 +36,10 @@
     },
     {
       "id": "end",
-      "text": "A new era dawns",
+      "text": "",
       "from_ms": 4700,
       "to_ms": 7000,
-      "x": 480.0,
+      "x": 896,
       "y": 444,
       "size": 30,
       "weight": 600,
@@ -48,7 +48,23 @@
         245,
         250
       ],
-      "align": "center"
+      "align": "right"
+    },
+    {
+      "id": "scene3",
+      "text": "What will you create?",
+      "from_ms": 7250,
+      "to_ms": 11250,
+      "x": 896,
+      "y": 444,
+      "size": 30,
+      "weight": 600,
+      "ink": [
+        240,
+        245,
+        250
+      ],
+      "align": "right"
     }
   ]
 }

@@ -2,9 +2,15 @@
 /// render.sh copies this folder into Bloodshot and renders it.
 namespace bloodshot.finitetimeline_demo
 
-priv const FILM_MS: u64 = 7250
+priv const FILM_MS: u64 = 11500
 /// The 7 lights up here, in seconds. The sun starts to rise just after it.
 priv const STRIKE: f32 = 1.875
+/// The picture and the music fade out from here, in seconds.
+priv const FADE: f32 = 7.25
+/// The picture is black from here. The ellipsis and cursor then show for 3 seconds.
+priv const DARK: f32 = 8.5
+/// The music's fade out ends here, in seconds, late in the Ending scene, after the picture is black.
+priv const HUSH: f32 = 11.0
 
 pub struct Film {
     pub captions: Vec<Caption>
@@ -17,14 +23,16 @@ impl bloodshot.Painter for Film {
         let since = s - STRIKE
         let hit = std.f32.max(since, 0.0)
         let flash = std.f32.exp(-hit * 5.0) * ui.clamp01(since * 60.0)
-        // The 6 goes out, with two weak flickers.
-        let six: f32 = 1.0
-        if s > 0.42 { six = 0.0 }
-        if s >= 0.61 && s < 0.69 { six = 0.55 }
-        if s >= 1.03 && s < 1.11 { six = 0.38 }
+        // The 6 starts unlit, flickers twice, then lights up about 1 second before the strike.
+        let six: f32 = 0.0
+        if s >= 0.52 && s < 0.60 { six = 0.38 }
+        if s >= 0.70 && s < 0.77 { six = 0.55 }
+        if s >= STRIKE - 1.0 { six = 1.0 }
         let sun = bloodshot.ease_at(bloodshot.Ease.QuadInOut, ui.clamp01((since - 0.35) / 4.9))
+        let dim = bloodshot.ease_at(bloodshot.Ease.QuadInOut, ui.clamp01((s - FADE) / (DARK - FADE)))
+        let typed = s - DARK
         let p = bloodshot.gpu.CustomParams.zero()
-            .set(0, 1.0)                                                  // brightness
+            .set(0, 1.0 - dim)                                            // brightness
             .set(1, ui.clamp01(s / 0.12) * (1.0 + 0.5 * flash))           // light in the 2, 0 and 2
             .set(2, if since >= 0.0 { 1.0 } else { 0.0 })                 // 0 draws a 6, 1 draws a 7
             .set(3, sun)                                                  // height of the sun, 0 to 1
@@ -32,6 +40,8 @@ impl bloodshot.Painter for Film {
             .set(5, if since < 0.0 { 0.0 } else { 1.0 + 1.6 * flash })    // light in the 7
             .set(6, hit)                                                  // age of the sparks
             .set(7, 1.0 + 0.012 * s + 0.05 * flash)                       // zoom
+            .set(8, ui.clamp01(typed / 0.2))                              // light in the ellipsis
+            .set(9, std.f32.max(typed, 0.0))                              // age of the cursor, for its blink
         v.stack("root", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
             stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
                 log_contrast: 1.05, bloom_threshold: 1.1, bloom_intensity: 0.16, bloom_radius_px: 26.0
@@ -43,18 +53,91 @@ impl bloodshot.Painter for Film {
     }
 }
 
-priv fn film() -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env, bloodshot.TextHost } fails { bloodshot.Error } {
+/// One string chord that swells in, crests and fades out.
+priv fn strings(mut e: bloodshot.Ensemble, from: f64, crest: f64, to: f64, lo: f64, mid: f64, hi: f64) {
+    e.bow(bloodshot.Swell { start_s: from, crest_s: crest, end_s: to, hz: lo, level_db: -15.0, pan: -0.3 })
+    e.bow(bloodshot.Swell { start_s: from, crest_s: crest, end_s: to, hz: mid, level_db: -16.0 })
+    e.bow(bloodshot.Swell { start_s: from, crest_s: crest, end_s: to, hz: hi, level_db: -17.0, pan: 0.3 })
+}
+
+/// A whoosh for the shooting star: filtered air that grows louder and brighter
+/// and pans from left to right while the star crosses the sky, then dies away quickly.
+priv fn whoosh(mut e: bloodshot.Ensemble, from: f64, to: f64) {
+    let sr = e.track.sample_rate.to_f64()
+    let sr32 = e.track.sample_rate.to_f32()
+    let low = audio.CytomicSvf.new_at_sr(700.0, 1.1, sr32)
+    let high = audio.CytomicSvf.new_at_sr(2600.0, 1.3, sr32)
+    let span = to - from
+    let tail = 0.12
+    let first = (from * sr).to_u64()
+    let count = ((span + tail) * sr).to_u64()
+    let total = e.track.samples.len() / 2
+    for i in 0..count {
+        let fi = first + i
+        if fi >= total { break }
+        let t = i.to_f64() / sr
+        let u = if t < span { t / span } else { 1.0 }
+        let release = if t > span { 1.0 - (t - span) / tail } else { 1.0 }
+        let noise = e.track.white_noise().to_f32()
+        let lo = low.step(.BandPass, noise).to_f64()
+        let hi = high.step(.BandPass, noise).to_f64()
+        let x = ((1.0 - u) * lo + u * hi) * 0.5 * u * u * release
+        let pan = -0.9 + 1.8 * u
+        let ang = (pan + 1.0) * 0.25 * std.f64.PI
+        e.track.samples[fi * 2] = e.track.samples[fi * 2] + (x * std.f64.cos(ang)).to_f32()
+        e.track.samples[fi * 2 + 1] = e.track.samples[fi * 2 + 1] + (x * std.f64.sin(ang)).to_f32()
+    }
+}
+
+/// Inspiring music from the strike to the end: a low boom and a bell on the 7,
+/// then strings rise through D, G and D with a choir on the top line.
+/// The last chord rings on into the fade to black, and the whole mix fades out with the picture.
+priv fn score(path: str) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let k = STRIKE.to_f64()
+    let end = HUSH.to_f64()
+    let e = bloodshot.Ensemble.new(bloodshot.ms(FILM_MS))
+    // The shooting star in demo/shaders.blood crosses from 0.25 s to 1.875 s.
+    whoosh(mut e, 0.25, 1.875)
+    e.drum(k, 55.0, 1.4, -12.0)
+    e.bronze(bloodshot.Swell { start_s: k, crest_s: k + 0.02, end_s: k + 2.4, hz: 587.33, level_db: -22.0, pan: 0.35 })
+    e.bow(bloodshot.Swell { start_s: k, crest_s: 4.2, end_s: end, hz: 73.42, level_db: -17.0 })
+    strings(mut e, k, 3.1, 4.5, 146.83, 220.0, 369.99)
+    strings(mut e, 3.9, 4.8, 6.0, 196.0, 293.66, 493.88)
+    strings(mut e, 5.4, 6.5, end, 146.83, 220.0, 369.99)
+    e.sing(bloodshot.Swell { start_s: k + 0.2, crest_s: 3.4, end_s: 4.6, hz: 440.0, level_db: -22.0 }, .A, .O)
+    e.sing(bloodshot.Swell { start_s: 4.2, crest_s: 5.0, end_s: 6.0, hz: 493.88, level_db: -22.0 }, .O, .A)
+    e.sing(bloodshot.Swell { start_s: 5.5, crest_s: 6.6, end_s: end, hz: 587.33, level_db: -22.0 }, .A, .A)
+    let tr = e.hall(2.4, -9.0)
+    let fade = FADE.to_f64()
+    let sr = tr.sample_rate.to_f64()
+    let frames = tr.samples.len() / 2
+    for i in 0..frames {
+        let t = i.to_f64() / sr
+        if t > fade {
+            let u = (t - fade) / (end - fade)
+            let g = if u >= 1.0 { 0.0f32 } else { (0.5 + 0.5 * std.f64.cos(std.f64.PI * u)).to_f32() }
+            tr.samples[i * 2] = tr.samples[i * 2] * g
+            tr.samples[i * 2 + 1] = tr.samples[i * 2 + 1] * g
+        }
+    }
+    bloodshot.write_wav_i16(path, tr.master_clean(-18.0, -1.6))?
+}
+
+priv fn film(wav: str) -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env, bloodshot.TextHost } fails { bloodshot.Error } {
+    score(wav)?
     let bank = bloodshot.gpu.ShaderTable {}
     let dawn = bank.add(bloodshot.gpu.CustomShaderSpec { id: 0u32, name: "demo_dawn", entry: "demo_dawn", msl: DAWN_MSL })?
     let seq = bloodshot.Seq.new()
     let _ = seq.beat("2026")
     seq.seek(bloodshot.ms(1875))
     let _ = seq.beat("Sunrise")
+    seq.seek(bloodshot.ms(7250))
+    let _ = seq.beat("Ending")
     seq.seek(bloodshot.ms(FILM_MS))
     bloodshot.Scene<Film> {
         title: "finiteTimeline demo", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("demo.captions.json")?, dawn }, shaders: move bank
         spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?
-        cuts: [bloodshot.ms(1875)], audio: []
+        cuts: [bloodshot.ms(1875)], audio: [bloodshot.AudioClip.single(wav)]
     }
 }
 
@@ -66,7 +149,13 @@ pub fn run(args: Vec<str>) -> u8 needs {
     try {
         params.apply_cli_overrides()?
         match params.finish()? {
-            .Some(opts) => bloodshot.run_scene_cli(film()?, opts)
+            .Some(opts) => {
+                let tmp_dir = std.sys.temp_dir()
+                let (pid, nonce) = std.sys.Fs.temp_seed("finitetimeline-demo")
+                let wav = std.path.join_in(std.path.host_flavor(), tmp_dir, "finitetimeline-demo-${pid}-${nonce}.wav")
+                defer { std.sys.Fs.remove(wav) ?? () }
+                bloodshot.run_scene_cli(film(wav)?, opts)
+            }
             .None => 0u8
         }
     } catch { e => { std.sys.Stdio.eprintln("finiteTimeline demo: ${e.detail}"); 1u8 } }

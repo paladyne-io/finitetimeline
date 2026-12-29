@@ -582,7 +582,7 @@ function drawNotes() {
   $('finished').firstChild.textContent = `Done, ${finished.length}`;
   // Something to try, for people who are new.
   $('ideas').hidden = !film.demo || notes.length > 0;
-  $('ideas').replaceChildren(...['Make the numbers glow pink', 'Add a shooting star', 'Make the sun rise faster'].map(idea => {
+  $('ideas').replaceChildren(...['Make the numbers glow pink', 'Make the shooting star green', 'Make the sun rise faster'].map(idea => {
     const b = el('button', '', idea); b.type = 'button';
     b.onclick = () => { $('text').value = idea; $('text').focus(); say('Now press “Save note”.'); };
     return b;
