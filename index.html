@@ -106,6 +106,7 @@
   dialog form { margin-top: 14px; }
   dialog label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
   dialog .under { margin: 0 0 8px 25px; }
+  #speeds { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
   dialog input[type=text], dialog input[type=number] { width: 100%; height: auto; padding: 8px 10px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
   dialog .row { justify-content: flex-end; }
   .danger { border-color: var(--bad); color: var(--bad); }
@@ -248,6 +249,13 @@
     <label><input type="radio" name="to" value="replace"> <span id="replace-label"></span></label>
     <div class="under quiet" id="replace-help"></div>
     <p class="quiet" id="save-folder"></p>
+    <div id="speeds">
+      <label><input type="radio" name="speed" value="fast"> Fast render</label>
+      <div class="under quiet" id="fast-help"></div>
+      <label><input type="radio" name="speed" value="full"> Full render</label>
+      <div class="under quiet">Renders every scene again. This can take a long time: a 40 second film with 3D scenes took 40 minutes. Choose it if something looks wrong after a fast render.</div>
+    </div>
+    <p class="quiet" id="quick-help">This film renders quickly, so every scene is always rendered again.</p>
     <p id="save-error" role="alert"></p>
     <div class="row"><button type="button" id="save-cancel">Cancel</button><button class="main">Start render</button></div>
   </form>
@@ -374,7 +382,7 @@ function changeCaption(c, change, done) {
   const before = Object.fromEntries(Object.keys(change).map(k => [k, c[k]]));
   return run(async () => {
     await api('caption', { id: c.id, ...change });
-    say(done + ' The finished film gets it at the next full render.', false,
+    say(done + ' The finished film gets it the next time you render the whole film.', false,
       () => run(async () => { await api('caption', { id: c.id, ...before }); say('Caption put back.'); }));
   });
 }
@@ -465,11 +473,15 @@ const openNotes = n => `${n === 1 ? 'One note is' : n + ' notes are'} still open
 
 /* Shows a render on the picture and along the timeline. */
 function drawProgress() {
-  const r = film.render, busy = r?.state === 'running', first = film.scenes[0], end = film.scenes.at(-1)?.to;
+  const r = film.render, busy = r?.state === 'running';
+  // A fast render only works on some of the scenes, one after the other.
+  const parts = r?.parts ?? [[0, film.duration]];
+  let done = r?.what === 'film' ? parts.reduce((sum, [a, b]) => sum + b - a, 0) * r.percent / 100 : 0;
   [...$('scenes').children].forEach((e, i) => {
-    const s = film.scenes[i], mine = busy && (r.what === 'film' || r.scene === i);
-    const at = r?.what === 'film' ? first.from + (end - first.from) * r.percent / 100 : 0;
-    const part = r?.what === 'film' ? (at - s.from) / (s.to - s.from) * 100 : r?.percent;
+    const s = film.scenes[i], length = s.to - s.from;
+    const mine = busy && (r.what === 'film' ? parts.some(([a, b]) => a < s.to - .02 && b > s.from + .02) : r.scene === i);
+    const part = r?.what === 'film' ? done / length * 100 : r?.percent;
+    if (mine) done -= length;
     e.classList.toggle('rendering', mine);
     if (mine) e.style.setProperty('--filled', Math.min(Math.max(part, 0), 100) + '%');
   });
@@ -478,7 +490,7 @@ function drawProgress() {
   if (!here) return;
   const [number, step] = $('working').children;
   number.textContent = r.step === 'render' ? r.percent + '%' : '';
-  step.textContent = r.step === 'prepare' ? 'Preparing' : r.step === 'finish' ? 'Adding it to the film' : 'Rendering ' + r.name;
+  step.textContent = r.step === 'prepare' ? 'Preparing' : r.step === 'check' ? 'Looking for changes' : r.step === 'finish' ? 'Adding it to the film' : 'Rendering ' + r.name;
 }
 
 const waiting = () => film.notes.filter(n => n.status !== 'done' && n.kind === 'change').length;
@@ -507,6 +519,7 @@ function drawRender() {
   const n = waiting();
   $('render-text').textContent = (!busy ? (r.state === 'failed' ? 'The render failed: ' : '') + (r.message || '')
     : r.step === 'prepare' ? `Preparing to render ${r.name}.`
+    : r.step === 'check' ? 'Looking for scenes that changed. This takes a few minutes for a film with 3D scenes.'
     : r.step === 'finish' ? 'Rendered. Saving the result.'
     : `Rendering ${r.name}, ${r.percent}%${left}.`)
     + (n && !assisting() && (busy || r.state === 'done') ? ' ' + openNotes(n) : '');
@@ -699,7 +712,7 @@ $('ask-cancel').onclick = () => $('ask').close();
 $('scene').onclick = () => askFirst('Preview without', () => run(() => api('render', { what: 'scene', scene: film.scenes.indexOf(sceneAt(video.currentTime)) })));
 $('whole-film').onclick = () => askFirst('Render without', saveAs);
 function saveAs() {
-  const { name, folder, can_replace } = film.render.output;
+  const { name, folder, can_replace, can_be_fast, quick, kept } = film.render.output;
   $('save-form').reset();
   $('save-form').to.value = 'new';
   $('save-name').value = name;
@@ -708,6 +721,11 @@ function saveAs() {
   $('replace-help').textContent = can_replace ? 'The present version is deleted, but only after the new one has rendered without errors.'
     : 'Not possible for this film, because the page plays this same file without captions.';
   $('save-folder').textContent = 'Folder: ' + folder;
+  $('save-form').speed.value = 'fast';
+  $('speeds').hidden = !can_be_fast || quick;
+  $('quick-help').hidden = !can_be_fast || !quick;
+  $('fast-help').textContent = kept ? 'Renders only the scenes that changed since the last finished film, and uses the others again. The sound is always made again.'
+    : 'Keeps every finished scene, so that the next fast render only needs the ones that changed. Nothing is kept yet, so this first one renders every scene.';
   $('save-error').textContent = '';
   $('saveas').showModal();
 }
@@ -774,7 +792,7 @@ $('save-cancel').onclick = () => $('saveas').close();
 $('save-form').onsubmit = async e => {
   e.preventDefault();
   try {
-    await api('render', { what: 'film', name: $('save-name').value, replace: $('save-form').to.value === 'replace' });
+    await api('render', { what: 'film', name: $('save-name').value, replace: $('save-form').to.value === 'replace', full: $('save-form').speed.value === 'full' });
     $('saveas').close();
     await refresh();
   } catch (err) { $('save-error').textContent = err.message; }

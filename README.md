@@ -169,10 +169,25 @@ the film gets them the next time you render it.
 
 ## Previewing and rendering
 
-"Preview this scene" renders a quick copy of the scene you are looking at and puts it in the
-caption-free copy. "Render whole film" makes the finished film, with captions. You choose whether
+"Preview this scene" renders a small copy of the scene you are looking at and puts it in the
+caption-free copy. If a scene is slow to render and only its sound has changed, its pictures are kept. "Render whole film" makes the finished film, with captions. You choose whether
 to save it under a new name or replace the film you are reviewing. The old film is kept until the
 new one has rendered without errors. Progress shows on the picture and along the timeline.
+
+"Render whole film" offers two ways:
+
+- A fast render keeps every finished scene and renders only the ones that changed. The sound is always made again,
+  which takes seconds. So the first render of a slow film takes as long as ever, but a change to its music does not.
+- A full render makes every scene again. This can take a long time. Choose it if something looks wrong after a fast one.
+
+To find what changed, a fast render first draws the whole film small and at low quality, and compares every
+picture with last time. For a 40 second film with 3D scenes this took about two minutes, and the full
+render took 40. It can miss a difference that does not show at half the finished film's width and height.
+
+A film that renders in less than 45 seconds is always rendered whole, because that is quicker than looking for changes.
+A cancelled render keeps the scenes it had finished for the next fast one. The scenes are in a
+hidden folder beside the film, such as `.preview.scenes`. It takes about as much space as the finished film, and
+you can delete it. The next render then makes every scene again.
 
 A render uses the film's code as it is now. If your notes ask for changes that nobody has made
 yet, the page asks about them first.
@@ -189,7 +204,8 @@ python3 finitetimeline.py film.mp4
 ```
 
 The page can also start a render if you give it a script that knows how to render your film. For a
-Bloodshot film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh). Add `--code`
+Bloodshot film, start from [examples/bloodshot-render.sh](examples/bloodshot-render.sh). If you copied that
+script before fast renders were added, copy it again to get them. Your old one still works, and renders the whole film each time. Add `--code`
 with the folder that holds the film's code to have Claude Code make the changes:
 
 ```bash

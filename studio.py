@@ -136,6 +136,7 @@ class Studio:
         if name == "demo":
             if not DEMO.is_dir():
                 shutil.copytree(HERE / "examples", DEMO, ignore=shutil.ignore_patterns("demo_*.mp4"))
+            shutil.copy2(HERE / "examples/demo/render.sh", DEMO / "demo/render.sh")  # a copy made earlier may have an older one
             film, script, code, env = DEMO / "demo.mp4", DEMO / "demo/render.sh", DEMO / "demo", {}
         else:
             folder = self.folders().get(name)

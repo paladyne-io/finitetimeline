@@ -15,8 +15,10 @@ relative to the notes file:
 
 --render names a program that renders your film, which turns on the render buttons. It is
 called as  SCRIPT preview|film FIRST END OUT  and writes frames FIRST up to END to OUT.
-"preview" is a quick copy without captions, and "film" is the finished film with them. It is
-only ever taken from the command line, because a notes file may come from somebody else.
+"preview" is a quick copy without captions, and "film" is the finished film with them. A script
+that also knows part, sound, check and check-preview allows fast renders, which only render the
+scenes that changed (see examples/bloodshot-render.sh). The script is only ever taken from the
+command line, because a notes file may come from somebody else.
 
 --code names the folder with your film's code, which turns on "Make these changes". That runs
 the Claude Code installed on this computer, with the account it is signed in to. It can read
@@ -24,6 +26,7 @@ and edit files in that folder, and nothing else: it has no commands and no web a
 """
 import argparse
 import collections
+import hashlib
 import json
 import math
 import os
@@ -236,10 +239,23 @@ def byte_range(header, size):
 class Render:
     """Runs one render at a time and reports how far it has got."""
 
+    QUICK = 45  # seconds. Below this, looking for what changed takes longer than rendering everything.
+
     def __init__(self, review, script, env=None):
         self.review, self.script, self.env = review, script, {**os.environ, **(env or {})}
         self.process, self.status = None, {"state": "idle"}
         self.log = collections.deque(maxlen=60)
+        # The scenes of the last finished film, and what is known about the pictures in the preview.
+        self.kept = review.film.with_name(f".{review.film.stem}.scenes")
+
+    def can_be_fast(self):
+        """Older scripts take every word but "preview" to mean the finished film, so do not try the new ones on them."""
+        return b"check-preview" in self.script.read_bytes()
+
+    def quick(self):
+        """True if the whole film rendered quickly last time. Then it is always rendered whole."""
+        timing = self.kept / "seconds.json"
+        return timing.exists() and json.loads(timing.read_text()) < self.QUICK
 
     def state(self):
         status = dict(self.status)
@@ -256,15 +272,17 @@ class Render:
     def output(self):
         """What the page needs for its save choices, with the next free name: film_v2, film_v3."""
         film = self.review.film
+        more = {"folder": str(film.parent), "can_replace": self.can_replace(), "can_be_fast": self.can_be_fast(), "quick": self.quick(),
+                "kept": any(self.kept.glob("*.mp4"))}
         # A film made on the welcome page is called preview.mp4, in a folder with the film's name.
         stem = film.parent.name if film.stem == "preview" else film.stem
         if film.stem == "preview" and not film.with_name(f"{stem}.mp4").exists():
-            return {"name": f"{stem}.mp4", "folder": str(film.parent), "can_replace": self.can_replace()}
+            return {"name": f"{stem}.mp4", **more}
         found = re.fullmatch(r"(.+_v)(\d+)", stem)
         base, n = (found[1], int(found[2]) + 1) if found else (stem + "_v", 2)
         while film.with_name(f"{base}{n}.mp4").exists():
             n += 1
-        return {"name": f"{base}{n}.mp4", "folder": str(film.parent), "can_replace": self.can_replace()}
+        return {"name": f"{base}{n}.mp4", **more}
 
     def destination(self, name, replace):
         film = self.review.film
@@ -282,7 +300,8 @@ class Render:
             raise ValueError(f"{name} already exists. Choose another name.")
         return path
 
-    def start(self, what, index=None, name=None, replace=False):
+    def start(self, what, index=None, name=None, replace=False, full=False):
+        """A finished film uses the scenes that did not change again, unless `full` is True."""
         film, path = self.review, None
         with LOCK:
             if self.status["state"] == "running":
@@ -303,32 +322,62 @@ class Render:
                 raise ValueError("Unknown kind of render.")
             self.status = {"state": "running", "what": what, "name": label, "scene": index,
                            "step": "prepare", "percent": 0, "began": time.time()}
-        thread = threading.Thread(target=self.run, args=(what, first, end, total, path), daemon=True)
+        thread = threading.Thread(target=self.run, args=(what, first, end, total, path, full), daemon=True)
         thread.start()
         return thread
 
-    def run(self, what, first, end, total, path):
+    def call(self, what, first, end, out, before=0, of=None):
+        """Runs the script and waits for it. `before` and `of` say how many frames of the whole job are already done, and how
+        many there are. Returns the fingerprints it printed, one for each frame."""
+        last, prints, frames, began = "", [], end - first, time.time()
+        self.process = subprocess.Popen([str(self.script), what, str(first), str(end), str(out)], stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True,
+                                        env={**self.env, **({"ALREADY_BUILT": "1"} if self.built else {})})
+        if self.status["state"] == "cancelled":  # just before it started
+            self.kill()
+        for line in self.process.stdout:
+            if line.startswith("frame-sha256 "):
+                # "repeat" means the same picture as the frame before.
+                prints.append(prints[-1] if line.split()[2] == "repeat" else line.split()[2])
+                continue
+            last = line.strip() or last
+            self.log.append(line)
+            if what in ("preview", "film", "part") and (found := re.search(r"(\d+)/(\d+)", line)):
+                done = before + frames * int(found[1]) / max(int(found[2]), 1)
+                self.status["percent"] = max(self.status["percent"], min(99, int(100 * done / (of or frames))))
+                self.status["step"] = "render"
+        failed = self.process.wait()
+        self.process = None
+        self.took += time.time() - began if what in ("preview", "film", "part") else 0
+        if self.status["state"] != "running":
+            raise ValueError("The render was cancelled.")
+        if failed or not out.is_file():
+            raise ValueError(last or "The render script wrote no film.")
+        self.built = True
+        if not what.startswith("check"):
+            return None
+        if not prints or len(prints) % frames:
+            raise ValueError("The check for changed scenes gave no clear answer.")
+        # The script may look at the film more than once. Put what it saw of each frame together.
+        return ["".join(prints[n::frames]) for n in range(frames)]
+
+    def run(self, what, first, end, total, path, full):
         folder = Path(tempfile.mkdtemp(prefix="render-", dir=self.review.film.parent))
-        out, last = folder / "out.mp4", ""
         self.log.clear()
+        self.built, self.took = False, 0
         try:
-            command = [str(self.script), "preview" if what == "scene" else "film", str(first), str(end), str(out)]
-            self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                            errors="replace", start_new_session=True, env=self.env)
-            for line in self.process.stdout:
-                last = line.strip() or last
-                self.log.append(line)
-                if found := re.search(r"(\d+)/(\d+)", line):
-                    done = min(99, int(100 * int(found[1]) / max(int(found[2]), 1)))
-                    self.status["percent"] = max(self.status["percent"], done)
-                    self.status["step"] = "render"
-            if self.process.wait() or not out.is_file():
-                raise ValueError(last or "The render script wrote no film.")
-            self.status["step"] = "finish"
             if what == "scene":
-                self.splice(folder, out, first, end, total)
-                message = "The preview is up to date."
+                message = self.preview(folder, first, end, total)
             else:
+                out, note = folder / "out.mp4", ""
+                if self.can_be_fast() and not self.quick():
+                    note = self.assemble(folder, out, total, full)
+                else:
+                    self.call("film", first, end, out)
+                    if self.can_be_fast():
+                        self.kept.mkdir(exist_ok=True)
+                        write(self.kept / "seconds.json", round(self.took))
+                self.status["step"] = "finish"
                 if path != self.review.film and path.exists():
                     # Something else took the name while this was rendering.
                     path = path.with_name(f"{path.stem}_{time.strftime('%Y%m%d-%H%M%S')}.mp4")
@@ -336,7 +385,7 @@ class Render:
                 os.replace(out, path)
                 if path == self.review.film:
                     self.review.info = fresh
-                message = f"Saved as {path.name} in {path.parent}."
+                message = f"Saved as {path.name} in {path.parent}.{note}"
             self.status = {**self.status, "state": "done", "message": message}
         except (OSError, ValueError, subprocess.CalledProcessError) as e:
             if self.status["state"] == "running":
@@ -346,8 +395,101 @@ class Render:
             self.process = None
             shutil.rmtree(folder, ignore_errors=True)
 
-    def splice(self, folder, part, first, end, total):
-        """Puts freshly rendered frames into the preview copy, picture and sound."""
+    def sound(self, folder, total):
+        """The whole film's sound. A film may have none, and then this is silence."""
+        out = folder / "sound.wav"
+        try:
+            self.call("sound", 0, total, out)
+        except ValueError as e:
+            if "no audio" not in str(e):
+                raise
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "1", str(out)],
+                           check=True, capture_output=True, text=True)
+        return out
+
+    def preview(self, folder, first, end, total):
+        """Renders a scene for the preview. If its pictures are the ones already there, only the sound is made again."""
+        film, notes = self.review.linked("preview_film"), self.kept / "preview.json"
+        fast, script = self.can_be_fast(), hashlib.sha256(self.script.read_bytes()).hexdigest()
+        # What was noted is only true for the very file it was noted for. Undo, for one, puts another file there.
+        known = json.loads(notes.read_text()) if notes.exists() else {}
+        frames = known["frames"] if (known.get("film"), known.get("script")) == (film.stat().st_mtime_ns, script) and len(known["frames"]) == total else [None] * total
+        prints, same = None, False
+        if fast and None not in frames[first:end]:
+            self.status["step"] = "check"
+            prints = self.call("check-preview", first, end, folder / "check.mp4")
+            same = frames[first:end] == prints
+        part = self.sound(folder, total) if same else folder / "out.mp4"
+        if not same:
+            self.call("preview", first, end, part)
+            if fast and not prints and self.took > self.QUICK:  # worth knowing next time
+                self.status["step"] = "check"
+                prints = self.call("check-preview", first, end, folder / "check.mp4")
+        self.status["step"] = "finish"
+        self.splice(folder, part, first, end, total, same)
+        frames[first:end] = prints if prints and (same or self.took > self.QUICK) else [None] * (end - first)
+        if any(frames):
+            self.kept.mkdir(exist_ok=True)
+            write(notes, {"film": film.stat().st_mtime_ns, "script": script, "frames": frames})
+        return "The pictures in this scene have not changed, so only its sound was made again." if same else "The preview is up to date."
+
+    def assemble(self, folder, out, total, full):
+        """Makes the finished film from its scenes. A scene is kept under a name made from the fingerprints of its pictures, so a
+        scene that looks the same is found again, even when it has moved. Returns what to tell the person."""
+        fps = self.review.info["fps"]
+        self.status["step"] = "check"
+        prints = self.call("check", 0, total, folder / "check.mp4")
+        cuts = sorted({0, total, *(min(round(s["from"] * fps), total) for s in self.review.load()["scenes"])})
+        path = self.review.linked("captions_file")
+        captions = json.loads(path.read_text())["captions"] if path else []
+        scenes = []
+        for first, end in zip(cuts, cuts[1:]):
+            # A caption can move by less than the check can see, so what it says and where it is counts as well.
+            start, stop = first * 1000 / fps, end * 1000 / fps
+            words = [{**c, "from_ms": round(c["from_ms"] - start), "to_ms": round(c["to_ms"] - start)} for c in captions if c["from_ms"] < stop and c["to_ms"] > start]
+            name = hashlib.sha256(json.dumps([prints[first:end], words]).encode() + self.script.read_bytes()).hexdigest()[:32]
+            scenes.append((first, end, self.kept / f"{name}.mp4"))
+        self.sound(folder, total)
+        self.kept.mkdir(exist_ok=True)
+        todo = {s[2]: s for s in scenes if full or not s[2].exists()}  # two scenes may be the same
+        self.status["began"] = time.time()  # the page works out the time left from this, so leave out the check
+        self.status["parts"] = [[first / fps, end / fps] for first, end, _ in todo.values()]
+        frames, done = sum(end - first for first, end, _ in todo.values()), 0
+        for first, end, scene in todo.values():
+            self.call("part", first, end, folder / "part.mp4", done, frames)
+            os.replace(folder / "part.mp4", scene)  # kept at once, so that a cancelled render does not lose it
+            done += end - first
+        if len(todo) == len({s[2] for s in scenes}):
+            write(self.kept / "seconds.json", round(self.took))
+        self.status["step"] = "finish"
+        self.join(folder, [s[2] for s in scenes], out, total)
+        for old in set(self.kept.glob("*.mp4")) - {s[2] for s in scenes}:
+            old.unlink()
+        fresh = sum(s[2] in todo for s in scenes)
+        return "" if fresh == len(scenes) else (f" {fresh} of {len(scenes)} scenes had changed and" if fresh else " No scene had changed. Only the sound")\
+            + (" were" if fresh > 1 else " was") + " made again."
+
+    def join(self, folder, scenes, out, total):
+        """Puts the scenes behind each other without changing their pictures, and adds the sound."""
+        fps = self.review.info["fps"]
+        inputs = [x for s in scenes for x in ("-i", str(s))]
+        (folder / "list.txt").write_text("".join("file '" + str(s).replace("'", "'\\''") + "'\n" for s in scenes))
+        ways = (["-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), "-i", str(folder / "sound.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "copy"],
+                # If they do not fit together as they are, make one new picture track from them.
+                [*inputs, "-i", str(folder / "sound.wav"), "-filter_complex", "".join(f"[{i}:v]" for i in range(len(scenes))) + f"concat=n={len(scenes)}:v=1[v]",
+                 "-map", "[v]", "-map", f"{len(scenes)}:a", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p"])
+        for way in ways:
+            done = subprocess.run(["ffmpeg", "-v", "error", "-y", *way, "-af", f"apad,atrim=0:{total / fps}", "-c:a", "aac", "-b:a", "256k",
+                                   "-movflags", "+faststart", str(out)], capture_output=True, text=True)
+            if done.returncode == 0:
+                times = sorted(float(t) for t in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time",
+                                                                 "-of", "csv=p=0", str(out)], check=True, capture_output=True, text=True).stdout.replace(",", "").split())
+                if len(times) == total and all(abs(t - n / fps) < .5 / fps for n, t in enumerate(times)):
+                    return
+        raise ValueError(done.stderr.strip() or "The scenes could not be joined. Choose “Full render” to make them all again.")
+
+    def splice(self, folder, part, first, end, total, only_sound=False):
+        """Puts freshly rendered frames into the preview copy, picture and sound. With `only_sound`, `part` is the whole film's sound."""
         film, fps = self.review.linked("preview_film"), self.review.info["fps"]
         heard = [bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                                     "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip()) for f in (film, part)]
@@ -355,27 +497,33 @@ class Render:
         size = probe(film)
         shape = f"scale={size['width']}:{size['height']},setsar=1,fps={fps},format=yuv420p"
         graph, pads, n = [], "", 0
-        for source, a, b in ((0, 0, first), (1, 0, end - first), (0, end, total)):
+        new = (first, end) if only_sound else (0, end - first)
+        for source, a, b in ((0, 0, first), (1, *new), (0, end, total)):
             if b > a:
-                graph.append(f"[{source}:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,{shape}[v{n}]")
-                pads += f"[v{n}]"
+                if not only_sound:
+                    graph.append(f"[{source}:v]trim=start_frame={a}:end_frame={b},setpts=PTS-STARTPTS,{shape}[v{n}]")
+                    pads += f"[v{n}]"
                 if sound:
-                    graph.append((f"[{source}:a]atrim={a / fps}:{b / fps},asetpts=PTS-STARTPTS" if heard[source]
+                    graph.append((f"[{source}:a]apad,atrim={a / fps}:{b / fps},asetpts=PTS-STARTPTS" if heard[source]
                                   else f"anullsrc=r=48000:cl=stereo,atrim=0:{(b - a) / fps}") + f",aformat=sample_rates=48000:channel_layouts=stereo[a{n}]")
                     pads += f"[a{n}]"
                 n += 1
-        graph.append(f"{pads}concat=n={n}:v=1:a={int(sound)}[v]" + ("[a]" if sound else ""))
+        graph.append(f"{pads}concat=n={n}:v={int(not only_sound)}:a={int(sound)}" + ("" if only_sound else "[v]") + ("[a]" if sound else ""))
         joined = folder / "joined.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(film), "-i", str(part), "-filter_complex", ";".join(graph),
-                        "-map", "[v]", *(["-map", "[a]", "-c:a", "aac", "-b:a", "256k"] if sound else []),
-                        "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-movflags", "+faststart", str(joined)],
+                        "-map", "0:v" if only_sound else "[v]", *(["-map", "[a]", "-c:a", "aac", "-b:a", "256k"] if sound else []),
+                        "-c:v", *(["copy"] if only_sound else ["libx264", "-crf", "14", "-preset", "fast"]), "-movflags", "+faststart", str(joined)],
                        check=True, capture_output=True, text=True)
         os.replace(joined, film)
 
     def cancel(self):
-        process = self.process
-        if process and self.status["state"] == "running":
+        if self.status["state"] == "running" and self.status["step"] != "finish":
             self.status = {**self.status, "state": "cancelled", "message": "The render was cancelled. Nothing was changed."}
+            self.kill()
+
+    def kill(self):
+        process = self.process
+        if process:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -802,7 +950,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/render" and self.render:
                 if self.assistant and self.assistant.running():
                     raise ValueError("Claude is still changing the film.")
-                self.render.start(body.get("what"), body.get("scene"), body.get("name"), body.get("replace"))
+                self.render.start(body.get("what"), body.get("scene"), body.get("name"), body.get("replace"), body.get("full") is True)
                 self.reply(200, {})
             elif path == "/api/cancel" and self.render:
                 (self.assistant if self.assistant and self.assistant.running() else self.render).cancel()

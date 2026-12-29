@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -148,6 +149,115 @@ ffmpeg -v error -y -f lavfi -i color=red:s=64x36:r=30 -f lavfi -i sine -frames:v
     assert render.state()["state"] == "cancelled" and clean.read_bytes() == before
     time.sleep(0.3)
     assert not list(folder.glob("render-*"))
+
+# Fast renders. This stand-in draws each frame in the colour written for it, and notes what it was asked to do.
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder).resolve()
+    film, clean, script, asked = folder / "it's.mp4", folder / "clean.mp4", folder / "render.py", folder / "asked"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=64x36:r=30:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest", "-pix_fmt", "yuv420p", film)
+    clean.write_bytes(film.read_bytes())
+    script.write_text(f"""#!{sys.executable}
+import hashlib, os, subprocess, sys
+from pathlib import Path
+what, first, end, out = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]  # knows check-preview
+here = Path(__file__).parent
+with (here / "asked").open("a") as f:
+    f.write(f"{{what}} {{first}}-{{end}} {{'built' if os.environ.get('ALREADY_BUILT') else 'build'}}\\n")
+levels = [int(x) for x in (here / "levels").read_text().split()][first:end]
+if what == "sound":
+    pitch = (here / "pitch").read_text()
+    if pitch == "none":
+        sys.exit("--audio-out: film has no audio tracks")
+    sys.exit(subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f={{pitch}}:d=2", out]).returncode)
+if what.startswith("check"):
+    for look in range(2):
+        for n, level in enumerate(levels):
+            print("frame-sha256", first + n, "repeat" if n and levels[n - 1] == level else hashlib.sha256(bytes([look, level])).hexdigest())
+if what == "part" and (here / "stop").exists() and first:
+    sys.exit("stopped")
+raw = b"".join(bytes([level]) * 64 * 36 for level in levels)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "64x36", "-r", "30", "-i", "-", "-pix_fmt", "yuv420p", out], input=raw, check=True)
+""")
+    script.chmod(0o755)
+    level = lambda a=40, b=120, c=200: (folder / "levels").write_text(" ".join(map(str, [a] * 15 + [b] * 30 + [c] * 15)))
+    level()
+    (folder / "pitch").write_text("300")
+    r = finitetimeline.Review(film, finitetimeline.probe(film))
+    r.path.write_text(json.dumps({"preview_film": "clean.mp4", "captions_file": "captions.json", "scenes": [
+        {"name": "A", "from": 0, "to": 0.5}, {"name": "B", "from": 0.5, "to": 1.5}, {"name": "C", "from": 1.5, "to": 2}]}))
+    words = {"id": "a", "text": "Hi", "x": 5, "y": 5, "from_ms": 600, "to_ms": 1400}
+    (folder / "captions.json").write_text(json.dumps({"width": 64, "height": 36, "captions": [words]}))
+    render = finitetimeline.Render(r, script)
+    render.QUICK = 0  # treat this as a slow film
+
+    def did(*args, state="done", **how):
+        asked.write_text("")
+        render.start(*args, **how).join()
+        assert render.state()["state"] == state, render.state()
+        return [line.split()[0] + " " + line.split()[1] for line in asked.read_text().splitlines()]
+
+    def shades(path):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
+        assert len(raw) == 60
+        return [round(raw[n] / 10) * 10 for n in (0, 14, 15, 44, 45, 59)]
+
+    def crossings(path, start):
+        """Tells how high the sound is, from how often it changes sign in half a second."""
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(start), "-t", "0.4", "-i", path, "-vn", "-ac", "1", "-f", "s16le", "-"], check=True, capture_output=True).stdout
+        up = [raw[i + 1] < 128 for i in range(0, len(raw), 2)]
+        return sum(a != b for a, b in zip(up, up[1:])) / 0.8
+
+    everything = ["check 0-60", "sound 0-60", "part 0-15", "part 15-45", "part 45-60"]
+    assert not render.output()["kept"] and render.output()["can_be_fast"]
+    assert did("film", name="one") == everything and shades(folder / "one.mp4") == [40, 40, 120, 120, 200, 200]
+    assert [line.split()[2] for line in asked.read_text().splitlines()] == ["build"] + ["built"] * 4
+    assert render.output()["kept"] and "again" not in render.state()["message"]
+    # Only what changed is rendered: nothing, the sound, one scene, a caption, or everything when asked.
+    (folder / "pitch").write_text("900")
+    assert did("film", name="two") == everything[:2] and shades(folder / "two.mp4") == shades(folder / "one.mp4")
+    assert "No scene had changed" in render.state()["message"]
+    assert abs(crossings(folder / "one.mp4", 1) - 300) < 30 and abs(crossings(folder / "two.mp4", 1) - 900) < 60
+    level(b=80)
+    assert did("film", name="three") == everything[:2] + ["part 15-45"] and shades(folder / "three.mp4") == [40, 40, 80, 80, 200, 200]
+    assert "1 of 3 scenes" in render.state()["message"]
+    words["x"] += .1
+    (folder / "captions.json").write_text(json.dumps({"width": 64, "height": 36, "captions": [words]}))
+    assert did("film", name="four") == everything[:2] + ["part 15-45"]
+    assert did("film", name="five", full=True) == everything and len(list(render.kept.glob("*.mp4"))) == 3
+    # A scene that moved is found again. The old scenes stay until the film is finished, and finished ones survive a failure.
+    data = json.loads(r.path.read_text())
+    data["scenes"] = [{"name": "C", "from": 0, "to": 0.5}, {"name": "B", "from": 0.5, "to": 1.5}, {"name": "A", "from": 1.5, "to": 2}]
+    r.path.write_text(json.dumps(data))
+    level(200, 80, 40)
+    assert did("film", name="six") == everything[:2] and shades(folder / "six.mp4") == [200, 200, 80, 80, 40, 40]
+    level(10, 20, 30)
+    (folder / "stop").touch()
+    assert did("film", name="seven", state="failed") == everything[:4] and not (folder / "seven.mp4").exists()
+    (folder / "stop").unlink()
+    assert did("film", name="seven") == everything[:2] + everything[3:]
+
+    # A preview renders its scene, unless only the sound is different. It never believes notes about another copy of the film.
+    old = clean.read_bytes()
+    assert did("scene", 1) == ["preview 15-45", "check-preview 15-45"] and shades(clean) == [0, 0, 20, 20, 0, 0]
+    (folder / "pitch").write_text("300")
+    assert did("scene", 1) == ["check-preview 15-45", "sound 0-60"] and shades(clean) == [0, 0, 20, 20, 0, 0]
+    assert abs(crossings(clean, .6) - 300) < 30 and crossings(clean, 1.55) < 30 and "only its sound" in render.state()["message"]
+    level(10, 220, 30)
+    assert did("scene", 1) == ["check-preview 15-45", "preview 15-45"] and shades(clean)[2:4] == [220, 220]
+    clean.write_bytes(old)
+    assert did("scene", 1) == ["preview 15-45", "check-preview 15-45"] and shades(clean)[2:4] == [220, 220]
+    # A film without sound works too.
+    (folder / "pitch").write_text("none")
+    assert did("film", name="silent") == everything[:2] + ["part 15-45"] and crossings(folder / "silent.mp4", 1) == 0
+    assert did("scene", 1)[-1] == "sound 0-60"
+    # A quick film is always rendered whole.
+    del render.QUICK
+    assert render.output()["quick"] and did("film", name="quick") == ["film 0-60"] and did("scene", 0) == ["preview 0-15"]
+
+# Every render script that comes with the program knows all the words.
+for path in ("template/render.sh", "examples/demo/render.sh", "examples/bloodshot-render.sh"):
+    text = (studio.HERE / path).read_text()
+    assert all(word in text for word in ("preview)", "film)", "part)", "sound)", "check|check-preview)", "ALREADY_BUILT")), path
 
 # "Make these changes", with a stand-in for Claude Code that follows a plan written by the test.
 with tempfile.TemporaryDirectory() as folder:
@@ -362,7 +472,7 @@ with tempfile.TemporaryDirectory() as folder:
 
     # A second film with the same title does not touch the first. Finished films get the film's name.
     assert json.loads(post("/api/create", {**wish, "sound": "none"})[1])["id"] == "spring_2"
-    assert finitetimeline.Render(H.review, "x").output()["name"] == "spring_2.mp4"
+    assert finitetimeline.Render(H.review, studio.HERE / "template/render.sh").output()["name"] == "spring_2.mp4"
 
     # A scene added at the end makes the film, its code, its captions and its brief longer. Removing it puts them back.
     folder = studio.FILMS / "spring_2"
