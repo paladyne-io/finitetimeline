@@ -1,6 +1,6 @@
 # finiteTimeline
 
-**Direct a film by pointing at it.**
+**Describe a short film, then change it by leaving notes on the picture.**
 
 finiteTimeline makes films with code, but you do not have to write any. You describe a film and
 get a first version. Then you play it, click the part of the picture you mean, and type what you want. An AI assistant reads your notes
@@ -12,6 +12,26 @@ work with any MP4.
 
 This is an independent project. It is not affiliated with Bloodshot, Blood or Anomaly, and it
 contains none of their code.
+
+## How it works
+
+The film is a program, not a recording. Code describes every picture: where the sun is at 3.2 seconds, or
+how brightly the 7 glows. Bloodshot runs that code on your Mac's graphics chip and draws 60 pictures for each
+second of film. So "make the year bolder" can be a small edit to the code.
+
+finiteTimeline is a page in your browser, with a small Python program behind it. It keeps a preview of the
+film, your notes, the captions and the film's code. The captions are drawn on top of the preview, so you can edit them
+without rendering anything.
+
+When you press "Make these changes":
+
+1. Claude Code gets your notes, a still from the film for each one, and the film's code. It edits the code.
+2. Bloodshot renders a preview of the scenes that changed. If only the sound of a slow scene changed, its pictures are kept.
+3. Claude looks at new stills and corrects its work if needed. If the code does not build, it gets the error and tries again.
+4. If it still fails, or you cancel, the film goes back to how it was.
+
+"Render whole film" makes the finished MP4 at full size, with the captions. A fast render makes only the scenes that changed
+since last time and uses the others again. A full render makes every scene again, which can take a long time.
 
 ## Start
 
