@@ -56,6 +56,7 @@
     background: radial-gradient(circle, #fff 1.6px, #0000 2px) center / 8px 8px, #1a1a1ae6; }
   .caption:hover .grip, .caption.chosen .grip { visibility: visible; }
   .caption.chosen { outline: 1px dashed currentColor; outline-offset: 2px; }
+  #storyboard:not([hidden]) { position: absolute; top: 5%; left: 50%; transform: translateX(-50%); display: grid; gap: 4px; width: max-content; max-width: 90%; padding: 10px 18px; background: #000c; color: #fff; border-radius: 8px; pointer-events: none; text-align: center; }
   /* Covers the picture only while the scene on screen is the one being rendered. */
   #working:not([hidden]) { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #000a; pointer-events: none; text-align: center; }
   #working b { font-size: 34px; line-height: 1.1; }
@@ -161,6 +162,7 @@
       <div id="captions"></div>
       <div id="pins"></div>
       <div id="draft" class="pin" hidden></div>
+      <div id="storyboard" hidden><b>Storyboard only, not the film yet</b><span></span></div>
       <div id="working" aria-hidden="true" hidden><b class="num"></b><span class="busy"></span></div>
     </div>
     <div id="controls">
@@ -546,6 +548,9 @@ function drawLengthen() {
 
 function drawAssistant() {
   const a = film.assistant, busy = assisting();
+  $('storyboard').hidden = !film.first;
+  $('storyboard').lastChild.textContent = busy ? 'Claude is making the pictures. They appear here when they are ready.'
+    : a ? 'Press “Make the first version” to have Claude make the pictures.' : 'The pictures still have to be made.';
   $('assist').hidden = !a;
   if (!a) return;
   $('assist-text').textContent = busy ? working() : a.message || '';
@@ -560,7 +565,7 @@ function drawNotes() {
   const notes = [...film.notes].sort((a, b) => a.t - b.t);
   const open = notes.filter(n => n.status !== 'done').length;
   $('heading').textContent = notes.length ? `Notes, ${open} open` : 'Notes';
-  $('help').textContent = film.first ? 'This is a storyboard: your words, timing and music on plain colours. The notes below are your description. '
+  $('help').textContent = film.first ? 'This is a storyboard: your words, timing and music on a plain background. It has no pictures yet. The notes below are your description. '
       + (film.assistant ? 'Change or add notes if you like. Then Claude Code writes the film. This can take a while, and uses your Claude plan.' : 'An assistant can write the film from them.')
     : notes.length
     ? film.assistant ? 'Claude Code can change the film from your open notes and show you the result.'

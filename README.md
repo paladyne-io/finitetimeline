@@ -112,7 +112,7 @@ Give it a title and say what it is about. You can start from a greeting, an anno
 story or a single scene. Then choose a look, and set what happens in each scene, the words on
 screen and the seconds it lasts. For music, use your own file or ask Claude to compose something.
 
-"Create movie" makes a storyboard: your words, timing and music on plain colours. It takes a few
+"Create movie" makes a storyboard: your words, timing and music on a plain background, without pictures. It takes a few
 seconds and needs neither Bloodshot nor Claude. Your descriptions become the first notes.
 
 "Make the first version" has Claude Code write the real film from those notes. A 6

@@ -18,6 +18,7 @@
   h2 { font-size: 20px; margin: 40px 0 12px; }
   p { margin: 0 0 12px; }
   .quiet { color: var(--quiet); }
+  #total-help.bad { color: var(--bad); }
   button, input, textarea { font: inherit; color: inherit; }
   button { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; cursor: pointer; }
   button:hover:enabled { border-color: var(--quiet); }
@@ -57,17 +58,20 @@
   #themes span { display: block; padding: 6px 10px; font-size: 14px; }
 
   #plan { display: flex; gap: 2px; height: 44px; margin: 12px 0; }
-  #plan div { min-width: 0; padding: 0 6px; font-size: 13px; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 3px; }
-  #rows { list-style: none; margin: 0 0 12px; padding: 0; }
-  #rows li { padding: 14px 16px; margin-bottom: 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
-  #rows .head { margin-bottom: 10px; }
-  #rows .head input[type=text] { flex: 1 1 160px; width: auto; font-weight: 600; }
-  #rows .tools { margin-left: auto; display: flex; gap: 6px; }
-  #rows .tools button { padding: 6px 10px; }
-  #rows label { display: block; margin-top: 8px; font-size: 14px; color: var(--quiet); }
-  #rows label > * { display: block; margin-top: 3px; font-size: 16px; color: var(--ink); }
-  #rows .head label { margin: 0; display: flex; align-items: center; gap: 6px; }
-  #rows .head label > * { margin: 0; }
+  #plan button { min-width: 0; padding: 0 6px; font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 3px; opacity: .75; }
+  #plan button:hover { opacity: .9; }
+  #plan button[aria-selected=true] { opacity: 1; font-weight: 600; outline: 2px solid var(--ink); }
+  #plan button:focus-visible { outline: 3px solid var(--play); }
+  #card .foot { margin-top: 14px; justify-content: space-between; }
+  #card { padding: 14px 16px; margin-bottom: 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+  #card .head { margin-bottom: 10px; }
+  #card .head input[type=text] { flex: 1 1 160px; width: auto; font-weight: 600; }
+  #card .tools { margin-left: auto; display: flex; gap: 6px; }
+  #card .tools button { padding: 6px 10px; }
+  #card label { display: block; margin-top: 8px; font-size: 14px; color: var(--quiet); }
+  #card label > * { display: block; margin-top: 3px; font-size: 16px; color: var(--ink); }
+  #card .head label { margin: 0; display: flex; align-items: center; gap: 6px; }
+  #card .head label > * { margin: 0; }
   #sounds label { display: block; padding: 4px 0; cursor: pointer; }
   #sounds input[type=radio] { width: 17px; height: 17px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: var(--play); }
   #file { margin: 4px 0 4px 25px; }
@@ -105,7 +109,8 @@
     <div class="field"><label class="title" for="title">Title</label><input type="text" id="title" maxlength="80" autocomplete="off"></div>
     <div class="field">
       <label class="title" for="about">What is it about?</label>
-      <textarea id="about" maxlength="2500" rows="4" placeholder="For example: a birthday greeting for my sister, who loves sailing. It should feel warm and a little funny."></textarea>
+      <textarea id="about" maxlength="2500" rows="4" placeholder="For example: a birthday greeting for my sister, who loves sailing. It should feel warm and a little funny." aria-describedby="about-help"></textarea>
+      <p id="about-help" class="quiet" style="margin:6px 0 0">Claude only knows what you write on this page. It cannot see your files, screenshots or a website, so describe what should be in the picture.</p>
     </div>
     <fieldset id="starts"><legend>Start from</legend><div class="row" id="templates"></div></fieldset>
     <fieldset>
@@ -116,10 +121,10 @@
     </fieldset>
     <fieldset>
       <legend>Scenes</legend>
-      <div class="row"><label for="total">Length of the film in seconds</label><input type="number" id="total" min="1" step="0.5"><span class="quiet">Changing this stretches every scene.</span></div>
-      <p class="quiet" style="margin:8px 0 0">Decide the scenes and their lengths now. Later, you can delete scenes, or add them at the end.</p>
-      <div id="plan" aria-hidden="true"></div>
-      <ol id="rows"></ol>
+      <div class="row"><label for="total">Length of the film in seconds</label><input type="number" id="total" min="1" step="0.5"><span class="quiet" id="total-help" role="status"></span></div>
+      <p class="quiet" style="margin:8px 0 0">Click a scene to edit it. Its width shows its share of the film. Later, you can delete scenes, or add them at the end.</p>
+      <div id="plan" role="tablist" aria-label="Scenes"></div>
+      <div id="card" role="tabpanel" aria-labelledby="tab-now"></div>
       <button type="button" id="more">Add a scene</button>
     </fieldset>
     <fieldset id="sounds">
@@ -193,39 +198,81 @@ const total = () => scenes.reduce((n, s) => n + (Number(s.seconds) || 0), 0);
 function drawPlan() {
   const t = studio.themes.find(x => x.id === $('form').theme.value) || studio.themes[0];
   $('plan').replaceChildren(...scenes.map((s, i) => {
-    const d = el('div', '', s.name || `Scene ${i + 1}`);
+    const d = el('button', '', `${i + 1}. ${s.name || `Scene ${i + 1}`}`);
+    Object.assign(d, { type: 'button', title: d.textContent + (s.about.trim() ? '' : ', nothing described yet'), tabIndex: i === at ? 0 : -1, onclick: () => pick(i) });
+    d.setAttribute('role', 'tab');
+    d.setAttribute('aria-selected', i === at);
+    d.setAttribute('aria-controls', 'card');
+    if (i === at) d.id = 'tab-now';
     d.style.flex = `${Number(s.seconds) || 1} 1 0`;
     d.style.background = [t.middle, t.back, t.middle][i % 3];
     d.style.color = t.ink;
-    d.style.borderBottom = `3px solid ${t.glow}`;
+    d.style.borderBottom = `3px ${s.about.trim() ? 'solid' : 'dashed'} ${t.glow}`;
     return d;
   }));
   if (document.activeElement !== $('total')) $('total').value = total();
+  $('total').min = scenes.length;
+  $('total').max = most();
+  const over = total() > studio.longest;
+  $('total-help').className = over ? 'bad' : 'quiet';
+  $('total-help').textContent = over ? `Too long: a film can be up to ${studio.longest} seconds. Make some scenes shorter.`
+    : total() < most() ? 'Changing this stretches every scene.'
+    : most() < studio.longest ? 'This is the longest for this many scenes, because a scene can be up to 60 seconds.' : 'This is the longest a film can be.';
 }
 
+const most = () => Math.min(studio.longest, scenes.length * 60);
+
+/* Shares a new length between the scenes, in half seconds, so that it adds up exactly. It remembers the lengths it
+   started from, because many small steps would otherwise change how the scenes compare with each other. */
+let share = null;
+function stretch(want) {
+  const now = scenes.map(s => Number(s.seconds) || 1);
+  if (String(share?.result) !== String(now)) share = { from: now };
+  const sum = share.from.reduce((a, b) => a + b), halves = Math.round(want * 2);
+  const exact = share.from.map(x => Math.min(120, Math.max(2, x / sum * halves))), parts = exact.map(Math.floor);
+  for (let left = halves - parts.reduce((a, b) => a + b), step = Math.sign(left); left; left -= step) {
+    const free = parts.map((_, i) => i).filter(i => step > 0 ? parts[i] < 120 : parts[i] > 2);
+    parts[free.reduce((a, b) => ((exact[b] - parts[b]) - (exact[a] - parts[a])) * step > 1e-9 ? b : a)] += step;
+  }
+  share.result = parts.map(x => x / 2);
+  scenes.forEach((s, i) => { s.seconds = share.result[i]; });
+}
+
+/* Shows one scene at a time. `at` is its place in the film. */
+let at = 0;
+function pick(i) {
+  at = Math.min(Math.max(i, 0), scenes.length - 1);
+  drawScenes();
+  $('tab-now').focus();
+}
+$('plan').onkeydown = e => {
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: scenes.length - 1 }[e.key];
+  if (to != null) { e.preventDefault(); pick(to); }
+};
+
 function drawScenes(focus) {
-  $('rows').replaceChildren(...scenes.map((s, i) => {
-    const li = el('li'), head = el('div', 'row head'), tools = el('span', 'tools');
-    const input = (key, tag, label, more) => {
-      const e = document.createElement(tag);
-      Object.assign(e, { value: s[key], ...more });
-      if (label) e.setAttribute('aria-label', label);
-      e.oninput = () => { s[key] = key === 'seconds' ? Number(e.value) : e.value; drawPlan(); save(); };
-      return e;
-    };
-    const wrap = (text, e) => { const l = el('label', '', text); l.append(e); return l; };
-    const tool = (text, label, off, act) => { const b = el('button', '', text); b.type = 'button'; b.disabled = off; b.setAttribute('aria-label', label); b.title = label; b.onclick = act; return b; };
-    const swap = j => { [scenes[i], scenes[j]] = [scenes[j], scenes[i]]; drawScenes(j); };
-    tools.append(tool('↑', `Move scene ${i + 1} up`, !i, () => swap(i - 1)), tool('↓', `Move scene ${i + 1} down`, i === scenes.length - 1, () => swap(i + 1)),
-      tool('Remove', `Remove scene ${i + 1}`, scenes.length === 1, () => { scenes.splice(i, 1); drawScenes(Math.max(i - 1, 0)); }));
-    head.append(input('name', 'input', `Name of scene ${i + 1}`, { type: 'text', maxLength: 60, placeholder: `Scene ${i + 1}` }),
-      wrap('Seconds', input('seconds', 'input', '', { type: 'number', min: 1, max: 60, step: .5 })), tools);
-    li.append(head, wrap('What happens', input('about', 'textarea', '', { maxLength: 2000, rows: 2 })),
-      wrap('Words on screen', input('words', 'input', '', { type: 'text', maxLength: 200, placeholder: 'Leave empty for none' })));
-    return li;
-  }));
+  at = Math.min(focus ?? at, scenes.length - 1);
+  const i = at, s = scenes[i], last = scenes.length - 1, head = el('div', 'row head'), foot = el('div', 'row foot'), tools = el('span', 'tools');
+  const input = (key, tag, label, more) => {
+    const e = document.createElement(tag);
+    Object.assign(e, { value: s[key], ...more });
+    if (label) e.setAttribute('aria-label', label);
+    e.oninput = () => { s[key] = key === 'seconds' ? Number(e.value) : e.value; drawPlan(); save(); };
+    return e;
+  };
+  const wrap = (text, e) => { const l = el('label', '', text); l.append(e); return l; };
+  const tool = (text, label, off, act) => { const b = el('button', '', text); b.type = 'button'; b.disabled = off; b.setAttribute('aria-label', label); b.title = label; b.onclick = act; return b; };
+  const swap = j => { [scenes[i], scenes[j]] = [scenes[j], scenes[i]]; drawScenes(j); };
+  tools.append(tool('Move earlier', `Move scene ${i + 1} earlier`, !i, () => swap(i - 1)), tool('Move later', `Move scene ${i + 1} later`, i === last, () => swap(i + 1)),
+    tool('Remove', `Remove scene ${i + 1}`, !last, () => { scenes.splice(i, 1); drawScenes(Math.max(i - 1, 0)); }));
+  head.append(input('name', 'input', `Name of scene ${i + 1}`, { type: 'text', maxLength: 60, placeholder: `Scene ${i + 1}` }),
+    wrap('Seconds', input('seconds', 'input', '', { type: 'number', min: 1, max: 60, step: .5 })), tools);
+  foot.append(tool('Previous scene', 'Previous scene', !i, () => pick(i - 1)), el('span', 'quiet', `Scene ${i + 1} of ${last + 1}`), tool('Next scene', 'Next scene', i === last, () => pick(i + 1)));
+  $('card').replaceChildren(head,
+    wrap('What happens', input('about', 'textarea', '', { maxLength: 2000, rows: 3, placeholder: 'What should we see? For example: a small boat crosses the bay as the sun comes up' })),
+    wrap('Words on screen', input('words', 'input', '', { type: 'text', maxLength: 200, placeholder: 'Leave empty for none' })), foot);
   $('more').disabled = scenes.length >= 12;
-  if (focus != null) $('rows').children[focus].querySelector('input').focus();
+  if (focus != null) $('card').querySelector('input').focus();
   drawPlan(); save();
 }
 
@@ -245,7 +292,7 @@ function drawForm() {
     b.type = 'button';
     b.onclick = () => {
       const typed = JSON.stringify(scenes), unchanged = Object.keys(TEMPLATES).some(k => JSON.stringify(fromTemplate(k)) === typed);
-      if (unchanged || confirm('Replace the scenes below? What you typed in them will be lost.')) { scenes = fromTemplate(name); drawScenes(); }
+      if (unchanged || confirm('Replace the scenes below? What you typed in them will be lost.')) { scenes = fromTemplate(name); at = 0; drawScenes(); }
     };
     return b;
   }));
@@ -255,8 +302,8 @@ function drawForm() {
   for (const k of ['title', 'about', 'look']) $(k).value = old?.[k] || '';
   if (studio.themes.some(t => t.id === old?.theme)) $('form').theme.value = old.theme;
   $('form').sound.value = old?.sound === 'compose' ? 'compose' : 'none';
-  $('next').textContent = 'You first get a storyboard: the words, the timing and the music, on plain colours. '
-    + (studio.render && studio.claude ? 'Then one button has Claude Code write the real film.' : 'Writing the real film also needs what is marked ✗ on the welcome page. You can add that later.');
+  $('next').textContent = 'You first get a storyboard, in a few seconds: your words, timing and music on a plain background, without pictures. '
+    + (studio.render && studio.claude ? 'Then press “Make the first version”, and Claude Code makes the real film. That takes several minutes or more.' : 'Writing the real film also needs what is marked ✗ on the welcome page. You can add that later.');
   drawScenes();
 }
 
@@ -273,12 +320,11 @@ $('leave').onclick = () => { location.hash = ''; };
 $('demo').onclick = () => openFilm('demo');
 $('more').onclick = () => { scenes.push({ name: '', about: '', words: '', seconds: 5 }); drawScenes(scenes.length - 1); };
 $('total').onchange = () => {
-  const now = total(), want = Math.min(Math.max(Number($('total').value) || now, scenes.length), studio.longest);
-  scenes.forEach(s => { s.seconds = Math.min(60, Math.max(1, Math.round((Number(s.seconds) || 1) * want / now * 2) / 2)); });
+  stretch(Math.min(Math.max(Number($('total').value) || total(), scenes.length), most()));
   drawScenes();
   $('total').value = total();
 };
-$('form').oninput = e => { if (!e.target.closest('#rows')) { $('file').hidden = $('form').sound.value !== 'file'; if (e.target.id !== 'total') drawPlan(); save(); } };
+$('form').oninput = e => { if (!e.target.closest('#card')) { $('file').hidden = $('form').sound.value !== 'file'; if (e.target.id !== 'total') drawPlan(); save(); } };
 
 $('music').onchange = async () => {
   const f = $('music').files[0];
@@ -302,6 +348,7 @@ $('form').onsubmit = async e => {
   const form = $('form'), wrong = (text, at) => { $('error').textContent = text; at?.focus(); };
   if (!$('title').value.trim()) return wrong('Give the movie a title.', $('title'));
   if (form.sound.value === 'file' && !music) return wrong('Choose a music file, or another choice under Music.', $('music'));
+  if (total() > studio.longest) return wrong($('total-help').textContent, $('total'));
   sending = true;
   $('error').textContent = '';
   $('create').disabled = true; $('create').className = 'main busy'; $('create').textContent = 'Making the storyboard';
