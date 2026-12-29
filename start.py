@@ -75,8 +75,11 @@ def check_ffmpeg(updates):
 def check_bloodshot(updates):
     item = {"name": "Bloodshot", "gives": "It draws the film. Without it you can play films, leave notes and edit captions, but not render."}
     if MAC and (platform.machine() != "arm64" or older(platform.mac_ver()[0], "15.0")):
-        return {**item, "state": "unsupported", "note": "Bloodshot needs a Mac with Apple Silicon and macOS 15 or later."}
+        return {**item, "state": "unsupported", "note": "On a Mac, Bloodshot needs Apple silicon and macOS 15 or later."}
     folder = studio.find_bloodshot()
+    if not folder and not MAC:
+        return {**item, "state": "unsupported", "note": "Bloodshot also runs on Linux, but the films made here are drawn with Metal, Apple's graphics language. "
+                "So finiteTimeline only supports rendering on a Mac."}
     if not folder:
         room = shutil.disk_usage(Path.home()).free / 1e9
         return {**item, "state": "missing", "fix": f"git clone {SOURCE} ~/bloodshot && cd ~/bloodshot && ./scripts/bloodshot setup" if room > 3 else None,
@@ -123,12 +126,22 @@ def check(updates=True):
 
 
 MARKS = {"ok": "✓", "old": "↑", "missing": "✗", "signed out": "✗", "unsupported": "–"}
-WORDS = {"ok": "", "old": "update available", "missing": "missing", "signed out": "not signed in", "unsupported": "not possible here"}
+WORDS = {"ok": "", "old": "update available", "missing": "missing", "signed out": "not signed in", "unsupported": "not supported here"}
 
 
 def report(items):
     for i in items:
         print(f"  {MARKS[i['state']]} {i['name']:<12} {', '.join(x for x in (WORDS[i['state']], i.get('detail')) if x)}")
+
+
+def summary(items):
+    """One line that says whether anything has to be done."""
+    old = sum(i["state"] == "old" for i in items)
+    if any(i["state"] in ("missing", "signed out", "unsupported") for i in items):
+        return ""
+    if not old:
+        return "No installations or updates are required."
+    return f"No installations are required. {old} {'update is' if old == 1 else 'updates are'} available, and you can leave {'it' if old == 1 else 'them'} for later."
 
 
 def yes(question):
@@ -140,8 +153,9 @@ def yes(question):
 
 def offer(items):
     """Asks about each thing that is missing or old. Nothing is installed without a yes."""
+    updates = any(i["state"] == "old" for i in items) and yes("\nGo through the updates now?")
     for index, i in enumerate(items):
-        if i["state"] == "ok":
+        if i["state"] == "ok" or i["state"] == "old" and not updates:
             continue
         print(f"\n{i['name']}: {WORDS[i['state']]}.")
         for line in (i.get("gives") if i["state"] != "old" else None, i.get("note")):
@@ -228,13 +242,17 @@ def main():
         studio.remember(browser=args.browser)
     if args.check:
         items = check()
-        print(json.dumps({"items": items, "browsers": ft.browsers(), "browser": studio.settings().get("browser")}, indent=1)) if args.json else report(items)
+        if args.browser:  # the setup skill ends with this, so the first start need not ask it all again
+            studio.remember(checked=time.strftime("%Y-%m-%d"))
+        print(json.dumps({"summary": summary(items), "items": items, "browsers": ft.browsers(), "browser": studio.settings().get("browser")}, indent=1)) if args.json else report(items)
         return
     first = "checked" not in studio.settings()
     if (first or args.setup) and sys.stdin.isatty():
         print("Welcome to finiteTimeline.\n\nChecking what is installed. This can take half a minute.\n" if first else "Checking what is installed.\n", flush=True)
         items = check()
         report(items)
+        if summary(items):
+            print("\n" + summary(items))
         offer(items)
         studio.remember(checked=time.strftime("%Y-%m-%d"))
         if not args.browser:

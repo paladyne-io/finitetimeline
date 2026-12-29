@@ -15,7 +15,28 @@ contains none of their code.
 
 ## Start
 
-On a Mac, download this folder and double-click `start.command`. Or use Terminal:
+### With Claude
+
+This is the easiest way. Open Claude Code on your Mac and paste this:
+
+> Clone https://github.com/paladyne-io/finitetimeline into ~/finitetimeline, then read
+> .claude/skills/setup/SKILL.md in it and follow it to set up finiteTimeline on this computer.
+
+Claude checks what is installed, explains what each part is for, and asks before it installs or
+updates anything. If you have everything already, it says so. Then it opens the welcome page, where
+you can try a 7 second demo or create a new movie.
+
+| Where you paste it | Does it work? |
+|---|---|
+| The Claude desktop app, in the Code tab, with a folder on your Mac | Yes |
+| Claude Code in Terminal | Yes |
+| claude.ai in a web browser | No. It runs on Anthropic's computers, so it cannot set up yours. |
+
+If you have the folder already, open it in Claude Code and type `/setup`.
+
+### Without Claude
+
+Use Terminal:
 
 ```bash
 git clone https://github.com/paladyne-io/finitetimeline.git ~/finitetimeline
@@ -25,19 +46,9 @@ git clone https://github.com/paladyne-io/finitetimeline.git ~/finitetimeline
 ~/finitetimeline/start.command
 ```
 
-The first time, it checks what is installed, says what each part is for, and offers to install or
-update it. Nothing is installed without your yes. Then it asks which browser to use and opens the
-welcome page. There you can try a 7 second demo or create a new movie.
-
-macOS may refuse to open `start.command` if you downloaded the folder as a ZIP file. The Terminal
-commands above avoid that.
-
-If you use Claude Code, it can do the setup with you. Paste this:
-
-> Clone https://github.com/paladyne-io/finitetimeline into ~/finitetimeline, then read
-> .claude/skills/setup/SKILL.md in it and follow it to set up finiteTimeline on this computer.
-
-If you have the folder already, open it in Claude Code and type `/setup`.
+It makes the same checks and asks the same questions. Next time, double-click `start.command`.
+macOS may refuse to open it if you downloaded the folder as a ZIP file. The commands above avoid
+that.
 
 ### What you need
 
@@ -45,9 +56,14 @@ If you have the folder already, open it in Claude Code and type `/setup`.
 |---|---|
 | Python 3.9 or later, and ffmpeg | Play films, leave notes, edit captions, plan a new movie |
 | [Bloodshot](https://github.com/anomalyco/bloodshot) as well | Preview scenes and render films |
-| [Claude Code](https://code.claude.com/docs) as well, signed in to your own account | Have films written, and your notes turned into changes |
+| [Claude Code](https://code.claude.com/docs) as well, with the `claude` command, signed in to your own account | Have films written, and your notes turned into changes |
 
-Bloodshot needs a Mac with Apple Silicon and macOS 15 or later, and about 1 GB of disk space.
+You need a Mac with Apple silicon and macOS 15 or later to render, and about 1 GB of disk space for
+Bloodshot. Bloodshot itself also runs on Linux, and has experimental support for Windows. The limit
+is here: the films finiteTimeline makes are drawn with Metal, Apple's graphics language, and
+finiteTimeline has only been tested on a Mac. Playing films, leaving notes and editing captions may
+work on Linux.
+
 The setup downloads its source folder, because the ready-made `bloodshot` command is not enough
 here. It also finds a copy in `~/bloodshot`, or in a `bloodshot` folder next to this one. If yours
 is somewhere else, set `BLOODSHOT` to its path.
@@ -198,7 +214,7 @@ file. The caption format is in [examples/demo.captions.json](examples/demo.capti
 - It is for one person on one computer. There are no accounts and no sharing.
 - For your own MP4, scenes are listed by hand or by your assistant. The page does not detect them.
 - The preview draws captions in your system font, so other fonts will look different there.
-- It has only been used on a Mac so far.
+- It has only been used on a Mac so far. "What you need" says why.
 
 ## Next
 

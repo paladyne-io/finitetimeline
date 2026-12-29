@@ -180,7 +180,7 @@ function drawHome() {
   const line = (ok, text) => el('li', ok ? '' : 'no', text);
   $('can').replaceChildren(
     line(true, 'Play films, leave notes and edit captions'),
-    line(render, render ? 'Preview scenes and render films, with Bloodshot' : mac ? 'Previewing and rendering need Bloodshot' : 'Previewing and rendering need Bloodshot, which works best on a Mac with Apple Silicon'),
+    line(render, render ? 'Preview scenes and render films, with Bloodshot' : mac ? 'Previewing and rendering need Bloodshot' : 'Previewing and rendering films made here is only supported on a Mac with Apple silicon'),
     line(render && claude, render && claude ? 'Have Claude Code write and change films. This uses your own Claude account.' : claude ? 'Claude Code is installed, but it needs Bloodshot to show you the result' : 'Having films written and changed for you needs Claude Code'));
   $('setup').hidden = render && claude;
   $('command').textContent = studio.setup;

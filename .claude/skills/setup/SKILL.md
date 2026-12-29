@@ -18,6 +18,11 @@ Then run `./start.command --check --json`. It changes nothing. It looks online f
 take half a minute. Each item has a `state` (`ok`, `old`, `missing`, `signed out`, `unsupported`),
 what it `gives`, a `note`, and the `fix` command.
 
+If `summary` has text, nothing is missing. Say that sentence to the person and list what is
+installed. If there are updates, name them and ask one question: leave them for later (recommended)
+or go through them. Unless they want the updates, skip step 3. Still do steps 4 and 5, so that the
+person sees the welcome page.
+
 ## 2. Explain
 
 Show a short table: what is installed, what is missing or old, and what the person cannot do
@@ -55,6 +60,6 @@ On a Mac, run `open -a Terminal start.command` after saving the choice with
 `./start.command --browser "NAME" --check`. That starts it in its own Terminal window, so that it keeps running when this
 session ends. On other systems, ask the person to run `./start.command`.
 
-The Terminal window checks once more the first time. Tell the person that the welcome page opens in their browser, where they can try the demo
-or create a new movie. The page warns them if the browser cannot run it, and offers another one.
+Tell the person that the welcome page opens in their browser, where they can try the demo or create
+a new movie. The page warns them if the browser cannot run it, and offers another one.
 Next time, they only need to double-click `start.command`.

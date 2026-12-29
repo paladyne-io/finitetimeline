@@ -311,4 +311,7 @@ with tempfile.TemporaryDirectory() as folder:
 
 # Setup compares versions by number, not by letter.
 assert start.older("2.1.9", "2.1.10") and not start.older("10.0", "9.9") and not start.older("", "1.0")
+have = lambda *states: [{"state": s} for s in states]
+assert start.summary(have("ok", "ok")) == "No installations or updates are required."
+assert "1 update is available" in start.summary(have("ok", "old")) and not start.summary(have("old", "missing"))
 print("ok")
