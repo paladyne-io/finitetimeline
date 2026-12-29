@@ -87,6 +87,11 @@ def probe(film):
             "width": stream["width"], "height": stream["height"]}
 
 
+def probe_seconds(path):
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                                check=True, capture_output=True, text=True).stdout)
+
+
 class Review:
     """The film and its notes file. The file is read again for every request, so edits made
     by an assistant or by hand appear in the page and are never overwritten by an old copy."""
@@ -408,8 +413,11 @@ class Assistant:
         return {**status, "can_undo": bool(self.last) and not self.running()}
 
     def files(self):
+        """The film's code. The notes and captions may be in the same folder, but the person can edit them at any time, so
+        they are left out. Putting the code back must not put those back too."""
+        theirs = {p.resolve() for p in (self.review.path, self.review.linked("captions_file")) if p}
         return {p.relative_to(self.code): p.read_bytes() for p in sorted(self.code.rglob("*"))
-                if p.is_file() and not p.is_symlink() and not any(x.startswith(".") for x in p.relative_to(self.code).parts)}
+                if p.is_file() and not p.is_symlink() and p.resolve() not in theirs and not any(x.startswith(".") for x in p.relative_to(self.code).parts)}
 
     def restore(self, before):
         now = self.files()
@@ -462,15 +470,23 @@ class Assistant:
             answers = self.work(notes, frames, wanted)
             after = self.files()
             finished = {a["id"]: a for a in answers}
+            # A note that was removed meanwhile may have given its number to a new one, which Claude has not seen.
+            asked = {n["id"]: (n["text"], n["t"]) for n in notes}
             with LOCK:
                 data = self.review.load()
                 for n in data["notes"]:
-                    if a := finished.get(n["id"]):
+                    if (a := finished.get(n["id"])) and asked.get(n["id"]) == (n["text"], n["t"]):
                         n["reply"] = str(a["reply"])[:1000]
                         if a["done"] is True and after != before:
                             n["status"] = "done"
+                made, cut = {}, data.get("cut", [])
                 if after != before:
                     data.pop("first", None)
+                    done = {n["scene"] for n in data["notes"] if n["status"] == "done" and n["id"] in finished}
+                    made = {s["name"]: s.pop("new") for s in data["scenes"] if "new" in s and s["name"] in done}
+                    # Claude was told about every deleted scene. Keep those whose note it could not do.
+                    left = {n["id"] for n in data["notes"] if n["status"] == "open"}
+                    data["cut"] = [c for c in cut if c["note"] in left]
                 self.review.save(data)
             if after == before:
                 self.status = {"state": "done", "message": "Nothing was changed. The replies on your notes say why."}
@@ -478,7 +494,7 @@ class Assistant:
             if self.last:
                 shutil.rmtree(self.last["folder"], ignore_errors=True)
             shutil.rmtree(frames)
-            self.last = {"folder": folder, "first": first, "before": before, "after": after, "clean": clean,
+            self.last = {"folder": folder, "first": first, "made": made, "cut": cut, "before": before, "after": after, "clean": clean,
                          "stamp": clean.stat().st_mtime_ns, "ids": [i for i, a in finished.items() if a["done"] is True]}
             changed = sorted(str(k) for k in before.keys() | after.keys() if before.get(k) != after.get(k))
             self.status = {"state": "done", "message": f"Changed {', '.join(changed)}. The preview shows the result."}
@@ -502,6 +518,9 @@ class Assistant:
             index = max((i for i, s in enumerate(known) if n["t"] >= s["from"]), default=0)
             if index not in scenes:
                 scenes.append(index)
+        cut = self.review.load().get("cut", [])
+        if cut:  # everything after a deleted scene gets other times in the code, so look at all of it
+            scenes += [i for i, s in enumerate(known) if i not in scenes and s["to"] >= min(c["from"] for c in cut)]
         first = self.review.load().get("first")
         if first:
             scenes = list(range(len(known)))
@@ -521,6 +540,14 @@ class Assistant:
                "BACK, because Bloodshot refuses to render captions it thinks cannot be read. Keep the music from "
                "FILM_MUSIC if there is any. Split the code into files by scene if it grows long. Bright areas must not flash more than twice in "
                "any second. Prefer simple things that work to ambitious ones that may not build.\n\n" if first else "")
+            + ("A scene with `new` was added to the end of the film after the code was written, and the still from it only holds the picture "
+               "before it. Write it as its note describes, unless the code already draws it, so that it follows on from the scene before. FILM_MS already covers it. Extend what else "
+               "depends on the scenes or on the end of the film, such as STARTS, the timeline's beats, a closing fade and the music, and leave "
+               "the scenes before it as they are.\n\n" if any("new" in s for s in known) and not first else "")
+            + ("These scenes were deleted from the film after the code was written, in this order. Each has the times it had just before it was "
+               "deleted:\n" + json.dumps([{k: c[k] for k in ("name", "from", "to")} for c in cut], ensure_ascii=False) + "\nThe scene list and the "
+               "notes' times above are already without them, but the code may still have them. Take each one out of the code, with its sound. What "
+               "followed it starts that much earlier, and the film's length gets shorter. Change nothing else about the other scenes.\n\n" if cut else "")
             + (f"The film is made with Bloodshot, in the Blood language. Its guide starts at {frames}/bloodshot/guide/SKILL.md, and its source, with "
                f"example films, is in {frames}/bloodshot/src. Both are copies to read. Look up any function you are not sure of there, because "
                "Blood is a new language and guesses often fail to build.\n\n" if self.bloodshot else "")
@@ -558,8 +585,12 @@ class Assistant:
 
     def shoot(self, notes, frames):
         for n in notes:
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str((n["frame"] + .5) / self.review.info["fps"]), "-i", str(self.review.linked("preview_film")),
-                            "-frames:v", "1", "-vf", "scale=960:-2", str(frames / f"note-{n['id']}.jpg")], check=True, capture_output=True, text=True)
+            # Write every frame of the second before the end of the note's frame over the same file. The last one stays. That
+            # still gives a picture when the note is at the very end, where its time is past the last frame.
+            end = (n["frame"] + .5) / self.review.info["fps"]
+            start = max(0, end - 1)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(start), "-t", str(end - start), "-i", str(self.review.linked("preview_film")),
+                            "-update", "1", "-vf", "scale=960:-2", str(frames / f"note-{n['id']}.jpg")], check=True, capture_output=True, text=True)
 
     def preview(self, scenes):
         """Renders the scenes. Returns the end of the output if that fails."""
@@ -630,6 +661,12 @@ class Assistant:
                 pass
         self.render.cancel()
 
+    def forget(self):
+        """The film got longer or shorter, so the copy kept for Undo no longer fits."""
+        if self.last:
+            shutil.rmtree(self.last["folder"], ignore_errors=True)
+        self.last, self.status = None, {"state": "idle"}
+
     def undo(self):
         with LOCK:
             last = self.last
@@ -650,6 +687,10 @@ class Assistant:
                     n.pop("reply", None)
             if last["first"]:
                 data["first"] = True
+            data["cut"] = last["cut"]
+            for s in data["scenes"]:
+                if s["name"] in last["made"]:
+                    s["new"] = last["made"][s["name"]]
             self.review.save(data)
             shutil.rmtree(last["folder"], ignore_errors=True)
             self.last, self.status = None, {"state": "done", "message": message}
@@ -741,6 +782,11 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         self.studio.open(body.get("id")) if path == "/api/open" else self.studio.close()
                         self.reply(200, {})
+            elif path == "/api/stop" and self.studio:
+                if self.studio.busy():
+                    raise ValueError("The film is still being worked on.")
+                self.reply(200, {})
+                os.kill(os.getpid(), signal.SIGTERM)  # serve() ends cleanly
             elif not self.review:
                 self.reply(409, {"error": "No film is open.", "closed": True})
             elif path == "/api/add":
@@ -761,6 +807,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/cancel" and self.render:
                 (self.assistant if self.assistant and self.assistant.running() else self.render).cancel()
                 self.reply(200, {})
+            elif path in ("/api/add-scene", "/api/remove-scene") and self.studio:
+                with STUDIO:
+                    self.reply(200, self.studio.add_scene(body) if path == "/api/add-scene" else self.studio.remove_scene(body))
             elif path == "/api/caption":
                 self.reply(200, self.review.caption(body))
             else:

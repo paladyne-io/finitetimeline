@@ -73,7 +73,7 @@
   .icon:disabled { opacity: .4; cursor: default; border-color: var(--line); }
   .icon[aria-pressed=true] { border-color: var(--play); color: var(--play); }
   .icon svg { width: 20px; height: 20px; fill: currentColor; }
-  #where { margin-left: auto; text-align: right; }
+  #where { flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 
   #strip { position: relative; padding-top: 16px; touch-action: none; cursor: pointer; }
   #scenes { display: flex; gap: 2px; height: 66px; }
@@ -106,20 +106,26 @@
   dialog form { margin-top: 14px; }
   dialog label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
   dialog .under { margin: 0 0 8px 25px; }
-  dialog input[type=text] { width: 100%; height: auto; padding: 8px 10px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
+  dialog input[type=text], dialog input[type=number] { width: 100%; height: auto; padding: 8px 10px; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
   dialog .row { justify-content: flex-end; }
+  .danger { border-color: var(--bad); color: var(--bad); }
   .main { background: var(--play); border-color: var(--play); color: #08131c; font-weight: 600; }
   dialog ul { margin: 12px 0 0; padding-left: 20px; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
   dialog li + li { margin-top: 6px; }
-  #save-error { color: var(--bad); }
+  #save-error, #scene-error { color: var(--bad); }
+  dialog input[type=number] { width: 8em; }
+  dialog label.title { display: block; margin: 8px 0 0; }
 
   #assist { margin-top: 12px; }
   #assist p { margin: 0; overflow-wrap: anywhere; }
   #assist p.bad { color: var(--bad); }
   #assist .acts button { font-size: inherit; padding: 7px 12px; }
 
-  #notes { list-style: none; margin: 14px 0 0; padding: 0; }
-  #notes li { padding: 12px 0; border-top: 1px solid var(--line); }
+  #notes, #done-notes { list-style: none; margin: 14px 0 0; padding: 0; }
+  #finished { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #finished summary { color: var(--quiet); cursor: pointer; }
+  #done-notes { --change: var(--quiet); --keep: var(--quiet); color: var(--quiet); }
+  #notes li, #done-notes li { padding: 12px 0; border-top: 1px solid var(--line); }
   .jump { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .jump:hover .text { text-decoration: underline; text-underline-offset: 3px; }
   .meta { display: block; font-size: 14px; color: var(--quiet); }
@@ -158,6 +164,7 @@
     </div>
     <div id="controls">
       <button id="play" type="button" class="icon" aria-label="Play" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button>
+      <button id="start" type="button" class="icon" aria-label="Return to film start" title="Return to film start (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v14l-8-7zM13 5v14l-8-7zM3 5h2v14H3z"/></svg></button>
       <button id="back" type="button" class="icon" aria-label="Back one frame" title="Back one frame (left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L7 12zM4 5h2.5v14H4z"/></svg></button>
       <button id="next" type="button" class="icon" aria-label="Forward one frame" title="Forward one frame (right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l10-7zM17.500 5H20v14h-2.500z"/></svg></button>
       <span id="aligns" role="group" aria-label="Caption alignment">
@@ -169,6 +176,10 @@
     </div>
     <div id="strip" role="slider" tabindex="0" aria-label="Position in the film" aria-valuemin="0">
       <div id="scenes"></div><div id="ticks"></div><div id="head"></div>
+    </div>
+    <div id="lengthen" class="acts" hidden>
+      <button id="add-scene" type="button">Add a scene at the end</button>
+      <button id="remove-scene" type="button"></button>
     </div>
 
     <form id="form" class="change">
@@ -197,6 +208,7 @@
     <button id="copy" type="button" hidden>Copy request for your assistant</button>
     <div id="ideas" class="acts" hidden></div>
     <ol id="notes"></ol>
+    <details id="finished" hidden><summary></summary><ol id="done-notes"></ol></details>
   </section>
 </main>
 
@@ -205,6 +217,28 @@
   <ul id="ask-notes"></ul>
   <p id="ask-help" class="quiet"></p>
   <div class="row"><button type="button" id="ask-cancel">Cancel</button><button type="button" id="ask-skip"></button><button type="button" id="ask-act" class="main"></button></div>
+</dialog>
+<dialog id="scene-dialog" aria-labelledby="scene-title">
+  <h2 id="scene-title">Add a scene at the end</h2>
+  <form id="scene-form">
+    <label class="title" for="scene-name">Name</label>
+    <input type="text" id="scene-name" maxlength="60" autocomplete="off">
+    <label class="title" for="scene-about">What happens in it?</label>
+    <textarea id="scene-about" maxlength="2000" required placeholder="For example: the picture fades to black, and a cursor blinks in the middle"></textarea>
+    <label class="title" for="scene-words">Words on screen, if any</label>
+    <input type="text" id="scene-words" maxlength="200" autocomplete="off">
+    <label class="title" for="scene-seconds">Length in seconds</label>
+    <input type="number" id="scene-seconds" min="1" max="60" step="0.5" required>
+    <p class="quiet" id="scene-help"></p>
+    <p id="scene-error" role="alert"></p>
+    <div class="row"><button type="button" id="scene-cancel">Cancel</button><button id="scene-save" class="main">Add scene</button></div>
+  </form>
+</dialog>
+<dialog id="delete" aria-labelledby="delete-title">
+  <h2 id="delete-title"></h2>
+  <ul id="delete-facts"></ul>
+  <p><b>This cannot be undone.</b></p>
+  <div class="row"><button type="button" id="delete-no">Keep the scene</button><button type="button" id="delete-yes" class="danger">Delete the scene</button></div>
 </dialog>
 <dialog id="saveas" aria-labelledby="save-title">
   <h2 id="save-title">Render whole film</h2>
@@ -311,8 +345,8 @@ function drawCaptions() {
     e.dataset.id = c.id;
     e.tabIndex = 0;
     e.setAttribute('role', 'button');
-    e.setAttribute('aria-label', `Caption: ${c.text || 'empty'}. Enter edits it, arrow keys move it.`);
-    e.title = 'Click to edit, drag to move';
+    e.setAttribute('aria-label', `Caption: ${c.text || 'empty'}. Enter edits it, Delete removes it, arrow keys move it.`);
+    e.title = c.text ? 'Click to select, click again to edit, drag to move, Delete removes it' : 'Click to add a caption';
     Object.assign(e.style, {
       fontSize: c.size / width * 100 + 'cqw', fontWeight: c.weight, color: `rgb(${c.ink})`,
       textShadow: Math.min(...c.ink) > 150 ? '0 .06em .4em #000b' : 'none',
@@ -378,12 +412,14 @@ function captionKey(ev, e, c) {
   const move = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] }[ev.key];
   if (move) { ev.preventDefault(); ev.stopPropagation(); changeCaption(c, { x: c.x + move[0], y: c.y + move[1] }, 'Caption moved.'); }
   if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); startEdit(e, c); }
+  if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); ev.stopPropagation(); if (c.text) changeCaption(c, { text: '' }, 'Caption deleted.'); }
 }
 
-/* A press that moves is a drag; a press that stays put opens the text for editing. */
+/* A press that moves is a drag. One that stays put selects the caption, and the next one opens its text for editing. */
 function startDrag(ev, e, c, by) {
   if (editing === c.id || ev.button) return;
   ev.preventDefault();
+  const again = document.activeElement === e || !c.text;
   e.focus({ preventScroll: true });
   const { width, height } = film.titles, stage = $('stage').getBoundingClientRect(), box = e.getBoundingClientRect();
   const toFilm = width / stage.width, wide = box.width * toFilm, tall = box.height * toFilm;
@@ -409,7 +445,7 @@ function startDrag(ev, e, c, by) {
   by.onpointerup = u => {
     stop();
     if (moved) changeCaption(c, { x: to.x, y: to.y }, 'Caption moved.');
-    else if (by === e) startEdit(e, c, { x: u.clientX, y: u.clientY });
+    else if (by === e && again) startEdit(e, c, { x: u.clientX, y: u.clientY });
     else refresh();
   };
   by.onpointercancel = () => { stop(); putCaption(e, c); };
@@ -486,6 +522,15 @@ function drawRender() {
 const assisting = () => film.assistant?.state === 'running';
 const working = () => { const { step, minutes: m } = film.assistant; return step + '.' + (m ? ` ${m === 1 ? 'One minute' : m + ' minutes'} so far.` : ''); };
 
+/* Scenes can be added to films this program made, because it knows where their length is stored. */
+function drawLengthen() {
+  const busy = assisting() || film.render?.state === 'running';
+  $('lengthen').hidden = !film.studio;
+  $('add-scene').disabled = $('remove-scene').disabled = busy;
+  $('remove-scene').hidden = film.scenes.length < 2;
+  $('remove-scene').textContent = `Delete “${sceneAt(video.currentTime).name}”…`;
+}
+
 function drawAssistant() {
   const a = film.assistant, busy = assisting();
   $('assist').hidden = !a;
@@ -508,7 +553,7 @@ function drawNotes() {
     ? film.assistant ? 'Claude Code can change the film from your open notes and show you the result.'
       : 'Your assistant changes the film from these notes. Copy the request below and paste it to them. Then preview the scene to see the result.'
     : 'No notes yet. Pause the film, click the part of the picture you mean, and type what you want.';
-  $('notes').replaceChildren(...notes.map(n => {
+  const item = n => {
     const done = n.status === 'done';
     const li = el('li', `${n.kind}${done ? ' done' : ''}`);
     const jump = el('button', 'jump'); jump.type = 'button';
@@ -529,7 +574,12 @@ function drawNotes() {
     });
     acts.append(flip, gone); li.append(acts);
     return li;
-  }));
+  };
+  const finished = notes.filter(n => n.status === 'done');
+  $('notes').replaceChildren(...notes.filter(n => n.status !== 'done').map(item));
+  $('done-notes').replaceChildren(...finished.map(item));
+  $('finished').hidden = !finished.length;
+  $('finished').firstChild.textContent = `Done, ${finished.length}`;
   // Something to try, for people who are new.
   $('ideas').hidden = !film.demo || notes.length > 0;
   $('ideas').replaceChildren(...['Make the numbers glow pink', 'Add a shooting star', 'Make the sun rise faster'].map(idea => {
@@ -569,6 +619,7 @@ function tick() {
   $('strip').setAttribute('aria-valuetext', `${clock(t)}, ${scene.name}`);
   [...$('scenes').children].forEach((e, i) => e.classList.toggle('on', film.scenes[i] === scene));
   drawProgress();
+  drawLengthen();
   $('draft').hidden = !spot;
   if (spot) place($('draft'), spot);
   $('pins').replaceChildren(...film.notes.filter(n => n.spot && n.status !== 'done' && Math.abs(n.t - t) < .4).map(n => {
@@ -599,6 +650,7 @@ function tick() {
 
 $('play').onclick = toggle;
 document.querySelectorAll('[data-align]').forEach(b => b.onclick = () => align(b.dataset.align));
+$('start').onclick = () => seek(0);
 $('back').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 video.onplay = video.onpause = () => {
@@ -659,6 +711,64 @@ function saveAs() {
   $('save-error').textContent = '';
   $('saveas').showModal();
 }
+$('add-scene').onclick = () => {
+  $('scene-form').reset();
+  $('scene-name').placeholder = `Scene ${film.scenes.length + 1}`;
+  $('scene-seconds').value = 5;
+  $('scene-error').textContent = '';
+  $('scene-help').textContent = 'The scene holds the last picture until it is made. Your description becomes a note.'
+    + (film.assistant?.can_undo ? ' Adding it means that the last changes can no longer be undone.' : '');
+  $('scene-dialog').showModal();
+};
+$('scene-cancel').onclick = () => $('scene-dialog').close();
+$('scene-form').onsubmit = async e => {
+  e.preventDefault();
+  $('scene-save').disabled = true;
+  $('scene-save').textContent = 'Adding…';
+  $('scene-error').textContent = '';
+  try {
+    const made = await api('add-scene', { name: $('scene-name').value, about: $('scene-about').value, words: $('scene-words').value, seconds: Number($('scene-seconds').value) });
+    $('scene-dialog').close();
+    await refresh();
+    seek(made.from + .5 / film.fps);
+    say(`“${made.name}” added. ${film.assistant ? `Press “${film.first ? 'Make the first version' : 'Make these changes'}” to have it made.` : 'Its description is a note for your assistant.'}`
+      + (made.silent ? ' Your music ends where the film ended before, so the new scene is silent.' : ''));
+  } catch (err) { if ($('scene-dialog').open) $('scene-error').textContent = err.message; else say(err.message, true); }
+  $('scene-save').disabled = false;
+  $('scene-save').textContent = 'Add scene';
+};
+/* Asks before deleting the scene the playhead is in, and says what goes with it. */
+function askDelete() {
+  const i = film.scenes.indexOf(sceneAt(video.currentTime)), s = film.scenes[i];
+  if (film.scenes.length < 2 || $('remove-scene').disabled) return;
+  video.pause();
+  const notes = film.notes.filter(n => n.scene === s.name).length, long = Math.round((s.to - s.from) * 10) / 10;
+  const titles = film.titles.captions.filter(c => c.text && Math.min(c.to_ms, s.to * 1000) - Math.max(c.from_ms, s.from * 1000) > (c.to_ms - c.from_ms) / 2).length;
+  const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const made = !s.new || film.scenes.slice(i + 1).some(x => !x.new);
+  $('delete-title').textContent = `Delete “${s.name}”?`;
+  $('delete-facts').replaceChildren(...[
+    `The film gets ${count(long, 'second')} shorter${i < film.scenes.length - 1 ? ', and what follows starts earlier' : ''}.`,
+    (notes || titles) && `This also deletes ${[notes && count(notes, 'note'), titles && count(titles, 'caption')].filter(Boolean).join(' and ')} in the scene.`,
+    made && !film.first && `The scene is still in the film’s code. A new note asks ${film.assistant ? 'Claude Code' : 'your assistant'} to take it out. Have that done before you preview or render again.`,
+    film.assistant?.can_undo && 'The last changes can no longer be undone.',
+  ].filter(Boolean).map(t => el('li', '', t)));
+  $('delete-yes').onclick = () => {
+    $('delete').close();
+    run(async () => {
+      say(`Deleting “${s.name}”…`);
+      await api('remove-scene', { scene: i, name: s.name });
+      await refresh();
+      seek(s.from);
+      say(`“${s.name}” deleted.`);
+    });
+  };
+  $('delete').showModal();
+  $('delete-no').focus();
+}
+$('delete-no').onclick = () => $('delete').close();
+$('remove-scene').onclick = askDelete;
+strip.onkeydown = e => { if (film?.studio && /^(Delete|Backspace)$/.test(e.key)) { e.preventDefault(); askDelete(); } };
 $('save-name').onfocus = () => { $('save-form').to.value = 'new'; };
 $('save-cancel').onclick = () => $('saveas').close();
 $('save-form').onsubmit = async e => {
@@ -689,7 +799,7 @@ $('form').onsubmit = e => {
   run(async () => {
     const note = await api('add', { text, kind: new FormData($('form')).get('kind'), scope: $('whole').checked ? 'scene' : 'moment', t: video.currentTime, spot });
     $('form').reset(); $('form').onchange(); spot = null;
-    say(`Note ${note.id} saved.`);
+    say(`Note ${note.id} saved.${assisting() ? ' Claude is already working on the earlier notes, so this one waits for the next changes.' : ''}`);
   });
 };
 $('text').onkeydown = e => {
@@ -697,9 +807,9 @@ $('text').onkeydown = e => {
   if (e.key === 'Escape') { spot = null; tick(); $('text').blur(); }
 };
 addEventListener('keydown', e => {
-  if (!film || $('saveas').open || $('ask').open || e.metaKey || e.ctrlKey || e.altKey || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
+  if (!film || $('saveas').open || $('ask').open || $('scene-dialog').open || $('delete').open || e.metaKey || e.ctrlKey || e.altKey || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
-  const act = { ' ': toggle, ArrowLeft: () => step(e.shiftKey ? -Math.round(film.fps) : -1), ArrowRight: () => step(e.shiftKey ? Math.round(film.fps) : 1), n: () => $('text').focus() }[e.key];
+  const act = { ' ': toggle, Home: () => seek(0), ArrowLeft: () => step(e.shiftKey ? -Math.round(film.fps) : -1), ArrowRight: () => step(e.shiftKey ? Math.round(film.fps) : 1), n: () => $('text').focus() }[e.key];
   if (act) { e.preventDefault(); act(); }
 });
 

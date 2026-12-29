@@ -15,13 +15,19 @@ that they include Python and Git, ask, run `xcode-select --install`, and wait un
 the installer has finished.
 
 Then run `./start.command --check --json`. It changes nothing. It looks online for newer versions, so it can
-take half a minute. Each item has a `state` (`ok`, `old`, `missing`, `signed out`, `unsupported`),
+take half a minute. Each item has a `state` (`ok`, `old`, `untested`, `missing`, `signed out`, `unsupported`),
 what it `gives`, a `note`, and the `fix` command.
 
 If `summary` has text, nothing is missing. Say that sentence to the person and list what is
 installed. If there are updates, name them and ask one question: leave them for later (recommended)
 or go through them. Unless they want the updates, skip step 3. Still do steps 4 and 5, so that the
 person sees the welcome page.
+
+**Never update Bloodshot, and never suggest it.** This version of finiteTimeline was developed with one
+version of Bloodshot, which `TESTED` in `start.py` names. Bloodshot changes quickly, and another version is
+likely to break finiteTimeline and the person's films. Tell them this in every setup, with the version
+from the `note`, and add that a later version of finiteTimeline will be able to update it. Do not run
+`git pull` in the Bloodshot folder, even if it says that it is behind.
 
 ## 2. Explain
 
@@ -38,8 +44,12 @@ film's code are sent to Anthropic under the person's own Claude account.
 ## 3. Install and update
 
 Ask which of the missing items to install, and separately which updates to make. Recommend the
-missing ones. Pass on every `note`. For Bloodshot, say that an update can break films that already
-work, so it is best left until a new film is started.
+missing ones. Pass on every `note`. The Bloodshot command installs the tested version.
+
+If Bloodshot is `untested`, the person has another version. Its `fix` changes their copy to the tested one.
+Ask first, and recommend it unless they use that copy for other work or have films made with it. First run
+`git status` in the Bloodshot folder and write down the present commit, so that it can be put back. If Git
+refuses because of the person's own changes, stop and tell them. Never discard those changes.
 
 Run only the `fix` commands from the check, and only the ones the person agreed to. If there is no
 `fix`, give the person the `note`. Do not install Homebrew yourself. Its installer asks for a

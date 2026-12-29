@@ -23,6 +23,12 @@ import studio
 
 MAC = sys.platform == "darwin"
 SOURCE = "https://github.com/anomalyco/bloodshot.git"
+# The Bloodshot version finiteTimeline is developed and tested with. Bloodshot has no numbered releases, so this is a commit.
+# Before changing it, render the demo and a new movie with the new version.
+TESTED, TESTED_DATE = "0d3bc83e672e6f339665e9eed7bf8fc44d911255", "28 December 2026"
+CAUTION = (f"Do not update Bloodshot yourself. This version of finiteTimeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. "
+           "Bloodshot changes quickly, and another version is likely to break finiteTimeline and films you have made. "
+           "A later version of finiteTimeline will be able to update it for you.")
 
 
 def out(*command, timeout=60, **more):
@@ -82,18 +88,20 @@ def check_bloodshot(updates):
                 "So finiteTimeline only supports rendering on a Mac."}
     if not folder:
         room = shutil.disk_usage(Path.home()).free / 1e9
-        return {**item, "state": "missing", "fix": f"git clone {SOURCE} ~/bloodshot && cd ~/bloodshot && ./scripts/bloodshot setup" if room > 3 else None,
-                "note": "Uses about 1 GB. Goes in the bloodshot folder in your home folder." if room > 3 else "It needs 3 GB of free disk space, and there is less than that."}
+        return {**item, "state": "missing", "fix": f"git clone {SOURCE} ~/bloodshot && cd ~/bloodshot && git checkout --quiet {TESTED} && ./scripts/bloodshot setup" if room > 3 else None,
+                "note": "Uses about 1 GB. Goes in the bloodshot folder in your home folder. " + CAUTION if room > 3 else "It needs 3 GB of free disk space, and there is less than that."}
     where = shlex.quote(str(folder))
+    # Only a folder that is a Git checkout itself counts, not one inside another project.
+    now = out("git", "-C", str(folder), "rev-parse", "HEAD") if (folder / ".git").exists() else None
+    switch = f"git fetch origin {TESTED} && git checkout --quiet {TESTED} && " if now and now != TESTED else ""
+    fix = f"cd {where} && {switch}./scripts/bloodshot setup"
     if not studio.bloodshot_ready(folder):
-        return {**item, "state": "missing", "detail": f"{folder}, not set up yet", "fix": f"cd {where} && ./scripts/bloodshot setup"}
-    item.update(state="ok", detail=str(folder))
-    if updates and out("git", "-C", str(folder), "fetch", "--quiet", timeout=30) is not None:
-        behind = out("git", "-C", str(folder), "rev-list", "--count", "HEAD..@{upstream}")
-        if behind and int(behind):
-            item.update(state="old", detail=f"{folder}, {behind} changes behind", fix=f"cd {where} && git pull --ff-only && ./scripts/bloodshot setup",
-                        note="Bloodshot is new and changes quickly. Films made with the present version may need fixing after an update.")
-    return item
+        return {**item, "state": "missing", "detail": f"{folder}, not set up yet", "fix": fix, "note": CAUTION}
+    if switch:
+        return {**item, "state": "untested", "detail": f"{folder}, version {now[:7]}", "fix": fix,
+                "note": f"finiteTimeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. Yours is another version, so rendering may fail. "
+                        "The command changes your copy to the tested version. Films you made with your version may then need fixing."}
+    return {**item, "state": "ok", "detail": f"{folder}, version {now[:7]}" if now else str(folder), "note": CAUTION}
 
 
 def check_claude(updates):
@@ -125,19 +133,22 @@ def check(updates=True):
         return list(pool.map(lambda c: c(updates), CHECKS))
 
 
-MARKS = {"ok": "✓", "old": "↑", "missing": "✗", "signed out": "✗", "unsupported": "–"}
-WORDS = {"ok": "", "old": "update available", "missing": "missing", "signed out": "not signed in", "unsupported": "not supported here"}
+MARKS = {"ok": "✓", "old": "↑", "untested": "!", "missing": "✗", "signed out": "✗", "unsupported": "–"}
+WORDS = {"ok": "", "old": "update available", "untested": "not the tested version", "missing": "missing", "signed out": "not signed in", "unsupported": "not supported here"}
 
 
 def report(items):
     for i in items:
         print(f"  {MARKS[i['state']]} {i['name']:<12} {', '.join(x for x in (WORDS[i['state']], i.get('detail')) if x)}")
+    for i in items:
+        if i["state"] == "ok" and i.get("note"):
+            print(f"\n  {i['note']}")
 
 
 def summary(items):
     """One line that says whether anything has to be done."""
     old = sum(i["state"] == "old" for i in items)
-    if any(i["state"] in ("missing", "signed out", "unsupported") for i in items):
+    if any(i["state"] in ("missing", "untested", "signed out", "unsupported") for i in items):
         return ""
     if not old:
         return "No installations or updates are required."
@@ -158,13 +169,13 @@ def offer(items):
         if i["state"] == "ok" or i["state"] == "old" and not updates:
             continue
         print(f"\n{i['name']}: {WORDS[i['state']]}.")
-        for line in (i.get("gives") if i["state"] != "old" else None, i.get("note")):
+        for line in (i.get("gives") if i["state"] not in ("old", "untested") else None, i.get("note")):
             if line:
                 print("  " + line)
         if not i.get("fix"):
             continue
         print(f"  Command: {i['fix']}")
-        if yes({"old": "  Update it now?", "signed out": "  Sign in now?"}.get(i["state"], "  Install it now?")):
+        if yes({"old": "  Update it now?", "untested": "  Change to the tested version now?", "signed out": "  Sign in now?"}.get(i["state"], "  Install it now?")):
             if subprocess.run(i["fix"], shell=True).returncode:
                 print(f"  That did not work. The messages above say why. {i['name']} is as the command left it.")
             studio.extend_path()
@@ -191,25 +202,51 @@ def choose_browser():
     return found[int(answer) - 1] if answer.isdigit() and 0 < int(answer) <= len(found) else found[0]
 
 
-def already_running(port):
+def running(port):
+    """What the copy of finiteTimeline on this port says about itself, or None if it is something else."""
     try:
         with urllib.request.urlopen(f"http://localhost:{port}/api/studio", timeout=2) as r:
-            return "themes" in json.load(r)
-    except (OSError, ValueError):
-        return False
+            return json.load(r).get("program")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def listen(port):
+    try:
+        return ThreadingHTTPServer(("127.0.0.1", port), ft.Handler)
+    except OSError:
+        return None
+
+
+def replace(port):
+    """Stops an outdated copy and takes its place."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://localhost:{port}/api/stop", b"{}", {"Content-Type": "application/json"}), timeout=5).close()
+    except OSError:
+        return None  # it started some work just now
+    for _ in range(50):
+        if server := listen(port):
+            return server
+        time.sleep(0.2)
+    return None
 
 
 def launch(port, browser, quiet):
     for number in range(port, port + 20):
-        try:
-            server = ThreadingHTTPServer(("127.0.0.1", number), ft.Handler)
+        if server := listen(number):
             break
-        except OSError:
-            if already_running(number):
-                print(f"finiteTimeline is already running at http://localhost:{number}")
-                if not quiet:
-                    ft.show(f"http://localhost:{number}", browser)
-                return
+        other = running(number)
+        if not other or other["folder"] != str(studio.HERE):
+            continue  # another program, or finiteTimeline in another folder
+        if other["version"] != studio.VERSION:
+            if not other["busy"] and (server := replace(number)):
+                print("An older version was still running. It has been stopped, and this one takes its place.")
+                break
+            print("An older version is still running, because it is working on a film. When that is done, start finiteTimeline again.")
+        print(f"finiteTimeline is already running at http://localhost:{number}")
+        if not quiet:
+            ft.show(f"http://localhost:{number}", browser)
+        return
     else:
         sys.exit("No free port was found. Close some other programs and try again.")
     ft.Handler.studio = studio.Studio()

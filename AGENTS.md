@@ -26,7 +26,11 @@ The original demo is in `examples`, and people play with a copy of it in `my-dem
 demo, edit the copy. Films made on the page are in `~/Movies/finiteTimeline`, one folder each, with
 the code in `code`. If `first` is true in the notes file, the film is only a storyboard: the notes
 describe a film that is still to be written, and `brief.json` holds the full request. Remove `first`
-when you have written it. The render scripts copy the code into Bloodshot each time, so changes made
+when you have written it. A scene with `new` was added at the end later: its note describes it, and the film
+holds its last picture there until you write it. `FILM_MS` already covers it. Extend `STARTS`, the beats, a
+closing fade and the music as needed, then remove `new`. `cut` lists scenes
+that were deleted while the code still had them, in order, each with its times just before it was deleted. Take them
+out of the code, move what follows earlier, then remove `cut`. The render scripts copy the code into Bloodshot each time, so changes made
 to that copy are lost.
 
 To set up finiteTimeline on a computer, follow `.claude/skills/setup/SKILL.md`.

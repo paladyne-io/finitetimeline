@@ -68,14 +68,20 @@ The setup downloads its source folder, because the ready-made `bloodshot` comman
 here. It also finds a copy in `~/bloodshot`, or in a `bloodshot` folder next to this one. If yours
 is somewhere else, set `BLOODSHOT` to its path.
 
-To check for updates later, run `./start.command --setup`. To only see what is installed, run
+**Do not update Bloodshot yourself.** This version of finiteTimeline was developed with Bloodshot
+`0d3bc83`, of 28 December 2026, and the setup installs exactly that version. Bloodshot changes quickly.
+Another version is likely to break finiteTimeline and films you have made. A later version of
+finiteTimeline will be able to update it for you.
+
+To check for other updates later, run `./start.command --setup`. To only see what is installed, run
 `./start.command --check`.
 
 ### Is there a server?
 
 Yes, but only a small one on your own computer. A web page cannot read your films or start a
 render by itself, so a Python program does that behind the page. It runs in the Terminal window
-that `start.command` opens. Keep that window open while you work, and press Ctrl + C in it to stop.
+that `start.command` opens. Keep that window open while you work, and press Ctrl + C in it to stop. After
+an update, double-click `start.command` again. It replaces a copy that is still running, unless that is working on a film.
 
 There is nothing to rent, host or sign up for. The program only accepts connections from your own
 computer. If it stops, the page says so, and carries on when you start it again.
@@ -102,6 +108,27 @@ undo it afterwards. After that, you change the film by leaving more notes.
 Films are kept in `Movies/finiteTimeline`, one folder for each film. The demo is a copy too. Delete
 the `my-demo` folder to get a fresh one.
 
+## Adding a scene at the end
+
+"Add a scene at the end", under the timeline, makes the film longer. Say what happens in the scene, how long
+it lasts, and which words appear, if any. The new scene holds the last picture at first, and your description
+becomes a note. Press "Make these changes" to have it made. Until then the scene is not in the film's code.
+
+If you chose your own music file, it was cut to the film's first length, so a new scene is silent. Adding a
+scene also means that earlier changes can no longer be undone with "Undo the last changes".
+
+Adding and deleting scenes works for the demo and for movies made on the welcome page. For a film you opened yourself, the program does
+not know how its code stores the length.
+
+## Deleting a scene
+
+Click the scene in the timeline, then press Delete, or the "Delete" button under the timeline. The page asks
+first, because this cannot be undone. The scene's notes and captions go with it, and what follows starts earlier.
+
+The page's copy of the film is cut at once. The scene is still in the film's code, though, so a new note
+asks Claude to take it out. Press "Make these changes" before you preview or render again. A scene that you added and
+Claude has not made yet is not in the code, so that needs no note. Music from your own file is cut to the new length.
+
 ## Leaving notes
 
 Pause and click the picture to mark a spot, then type. For a note about sound or timing, type
@@ -119,12 +146,13 @@ film's code. [AGENTS.md](AGENTS.md) tells it how to use the notes. Replies appea
 | Space | Play or pause |
 | Left, right | Move one frame |
 | Shift + left, right | Move one second |
+| Home (Fn + left on a small Mac keyboard) | Return to the start of the film |
 | N | Start a note |
 | Cmd or Ctrl + Enter | Save the note |
 
 ## Editing captions
 
-Click a caption to change its words. Drag it to move it. While you are typing, drag the dotted
+Click a caption to select it, and click it again to change its words. Press Delete to delete it. Drag it to move it. While you are typing, drag the dotted
 handle beside it instead. A caption catches gently on the middle of the picture, and three
 buttons align it left, centre or right. With a caption selected, the arrow keys move it one
 point at a time, or ten with Shift.
@@ -207,8 +235,8 @@ file. The caption format is in [examples/demo.captions.json](examples/demo.capti
 ## Limits
 
 - It does not render anything itself. Bloodshot does the work.
-- The number of scenes and their lengths are fixed when you create a movie. Changing them later
-  means editing the film's code and its notes file.
+- You can delete any scene, but add scenes only at the end, up to 12 scenes and three minutes in all. Changing
+  the length or order of scenes later means editing the film's code and its notes file.
 - A new movie is wide, 16 by 9, and up to three minutes long.
 - If a change moves a scene to a different time, preview the scenes on both sides of it too.
 - It is for one person on one computer. There are no accounts and no sharing.
@@ -218,8 +246,8 @@ file. The caption format is in [examples/demo.captions.json](examples/demo.capti
 
 ## Next
 
-Placing your own images and sounds on the timeline is the next thing to build. After that: changing
-scenes and their lengths, dragging caption times, and importing and exporting `.srt` files.
+Placing your own images and sounds on the timeline is the next thing to build. After that: updating
+Bloodshot from the page, changing the length and order of scenes, dragging caption times, and importing and exporting `.srt` files.
 
 ## Test
 

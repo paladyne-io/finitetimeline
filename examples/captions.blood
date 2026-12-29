@@ -41,7 +41,7 @@ pub fn draw_captions(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.
         let x = c.x - bloodshot.measure_text_tracked(c.text, c.size, face, -0.02) * shift
         let style = bloodshot.TypeStyle.new(c.size, face, ui.Color.srgb(c.ink[0], c.ink[1], c.ink[2], 1.0)).tracking(-0.02)
         stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: alpha })
-        stage.type_line(mut v, c.id, c.text, x, c.y, style)
+        stage.type_line(mut v, c.id, c.text, bloodshot.StyledTextSpec { x, y: c.y, style })
         stage.layer_end(v)
     }
 }

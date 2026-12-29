@@ -1,6 +1,7 @@
 """Run with: python3 test_finitetimeline.py"""
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -189,6 +190,18 @@ print(json.dumps({{"type": "result", "is_error": "error" in step, "result": step
     r.path.write_text(json.dumps({"preview_film": "clean.mp4", "scenes": [{"name": "A", "from": 0, "to": 1}, {"name": "B", "from": 1, "to": 2}]}))
     r.add({"text": "Make it red", "kind": "change", "scope": "moment", "t": 1.5})
     helper = finitetimeline.Assistant(r, finitetimeline.Render(r, script), code)
+    # A still shows the note's own frame, and a note at the very end, past the last frame, shows the last one.
+    numbered = folder / "numbered.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=64x36:r=30:d=2,geq=lum='16+N*3':cb=128:cr=128", "-pix_fmt", "yuv420p", "-qp", "0", numbered)
+    stills = finitetimeline.Review(numbered, finitetimeline.probe(numbered))
+    stills.path.write_text(json.dumps({"preview_film": "numbered.mp4"}))
+    finitetimeline.Assistant(stills, None, code).shoot([{"id": n, "frame": n} for n in (0, 1, 29, 30, 31, 45, 59, 60)], folder)
+    grey = lambda name: subprocess.run(["ffmpeg", "-v", "error", "-i", folder / name, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                                       check=True, capture_output=True).stdout[0]
+    for number in (0, 1, 29, 30, 31, 45, 59, 60):
+        ffmpeg("-i", numbered, "-vf", f"select=eq(n\\,{min(number, 59)}),scale=960:-2", "-frames:v", "1", "-update", "1", folder / "right.jpg")
+        assert abs(grey(f"note-{number}.jpg") - grey("right.jpg")) < 2, number
+
     original, first_code, first_script = clean.read_bytes(), helper.files(), script.read_text()
 
     def act(*plan, wanted=None):
@@ -228,6 +241,55 @@ print(json.dumps({{"type": "result", "is_error": "error" in step, "result": step
                            check=True, capture_output=True).stdout
     assert first[0] > 128
     helper.undo()
+    assert untouched()
+
+    # Notes and captions can be changed while Claude works. A new note stays open, even with the number of one that was removed.
+    captions = code / "captions.json"
+    captions.write_text(json.dumps({"width": 960, "height": 540, "captions": [{"id": "a", "text": "Old", "x": 1, "y": 1, "align": "left"}]}))
+    saved = r.load()
+    r.save({**saved, "captions_file": "code/captions.json"})
+    caption = lambda: r.captions()["captions"][0]["text"]
+
+    def meanwhile(step, change):
+        (folder / "plan").write_text(json.dumps([{**step, "sleep": 2}]))
+        helper.start()
+        time.sleep(1)
+        change()
+        return wait(helper)["state"]
+
+    # A scene counts as made when its note is done, and as new again after Undo.
+    r.save({**saved, "scenes": [saved["scenes"][0], {**saved["scenes"][1], "new": {"film_ms": 1000}}]})
+    assert act({"write": {"colour.txt": "red"}}, {})["state"] == "done" and "new" not in r.load()["scenes"][1]
+    assert "A scene with `new`" in asked()[0][1]
+    helper.undo()
+    assert r.load()["scenes"][1]["new"] == {"film_ms": 1000}
+    # Claude is told about deleted scenes, everything after them is rendered again, and Undo brings the task back.
+    cut = [{"name": "Gone", "from": 0.5, "to": 0.7, "note": 1}, {"name": "Also gone", "from": 0.5, "to": 0.6, "note": 9}]
+    r.save({**saved, "cut": cut})
+    assert act({"write": {"colour.txt": "red"}}, {})["state"] == "done" and r.load()["cut"] == []
+    assert "Also gone" in asked()[0][1] and "deleted from the film" in asked()[0][1]
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", clean, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
+    assert min(raw[::3]) > 128
+    helper.undo()
+    assert r.load()["cut"] == cut
+    r.save({**saved, "captions_file": "code/captions.json"})
+
+    def swap():
+        r.change(1, None)
+        assert r.add({"text": "Something else", "kind": "change", "scope": "moment", "t": 1.5})["id"] == 1
+        r.caption({"id": "a", "text": "New"})
+
+    assert meanwhile({"write": {"colour.txt": "red"}}, swap) == "done"
+    note = r.load()["notes"][0]
+    assert note["text"] == "Something else" and note["status"] == "open" and "reply" not in note and caption() == "New", note
+    r.caption({"id": "a", "text": "Newer"})
+    helper.undo()
+    assert caption() == "Newer"
+    # The captions are in the code folder here, and a failure puts back the code but not them.
+    assert meanwhile({"write": {"colour.txt": "red"}, "error": "Usage limit"}, lambda: r.caption({"id": "a", "text": "Newest"})) == "failed"
+    assert caption() == "Newest"
+    r.save(saved)
+    captions.unlink()
     assert untouched()
 
     # Failing, refusing and cancelling all leave the film as it was.
@@ -301,6 +363,57 @@ with tempfile.TemporaryDirectory() as folder:
     # A second film with the same title does not touch the first. Finished films get the film's name.
     assert json.loads(post("/api/create", {**wish, "sound": "none"})[1])["id"] == "spring_2"
     assert finitetimeline.Render(H.review, "x").output()["name"] == "spring_2.mp4"
+
+    # A scene added at the end makes the film, its code, its captions and its brief longer. Removing it puts them back.
+    folder = studio.FILMS / "spring_2"
+    look = lambda: json.loads(call(base + "/api/review")[1])
+    length = lambda: finitetimeline.probe(folder / "preview.mp4")["duration"]
+    stored = lambda: ((folder / "code/main.blood").read_text(), json.loads((folder / "brief.json").read_text()), look()["scenes"], look()["notes"], look()["titles"])
+    before = stored()
+    for bad in ({"seconds": 5}, {"about": "x"}, {"about": "x", "seconds": 0}, {"about": "x", "seconds": "5"}, {"about": "x" * 2001, "seconds": 5}):
+        assert post("/api/add-scene", bad)[0] == 400, bad
+    drop = lambda i, name=None: post("/api/remove-scene", {"scene": i, "name": name or look()["scenes"][i]["name"]})[0]
+    assert stored() == before and post("/api/remove-scene", {})[0] == 400 and drop(0, "Other") == 400 and drop(1.0, "Same (2)") == 400
+    code, body = post("/api/add-scene", {"name": "Same", "about": "It ends.", "words": "Bye", "seconds": 1.5})
+    assert code == 200 and json.loads(body)["name"] == "Same (3)", body
+    seen = look()
+    assert abs(length() - 4) < 0.05 and abs(seen["duration"] - 4) < 0.05 and "FILM_MS: u64 = 4000" in stored()[0]
+    assert [(s["from"], s["to"], "new" in s) for s in seen["scenes"]] == [(0, 1, False), (1, 2.5, False), (2.5, 4, True)]
+    assert (seen["notes"][-1]["text"], seen["notes"][-1]["scene"], seen["notes"][-1]["status"]) == ("It ends.", "Same (3)", "open")
+    last = seen["titles"]["captions"][-1]
+    assert (last["text"], last["from_ms"], last["to_ms"]) == ("Bye", 2500, 4000) and len(stored()[1]["scenes"]) == 3
+    assert len({c["id"] for c in seen["titles"]["captions"]}) == 3
+    # Opening the film again finds the same length, and a second new scene follows the first.
+    assert post("/api/close", {})[0] == 200 and post("/api/open", {"id": "spring_2"})[0] == 200 and abs(look()["duration"] - 4) < 0.05
+    assert post("/api/add-scene", {"about": "More", "seconds": 1})[0] == 200 and abs(length() - 5) < 0.05
+    assert post("/api/add-scene", {"about": "Too long", "seconds": 60})[0] == 200 and post("/api/add-scene", {"about": "x", "seconds": 60})[0] == 200
+    assert post("/api/add-scene", {"about": "x", "seconds": 60})[0] == 400
+    # Scenes that are not in the code yet go without a trace, in any order.
+    for index, left in ((4, 65), (3, 64), (2, 62.5), (2, 2.5)):
+        assert drop(index) == 200 and abs(length() - left) < 0.05
+    assert stored() == before and "cut" not in json.loads((folder / "preview.review.json").read_text())
+
+    # Deleting a scene that is in the code moves what follows, and leaves a note until the code is changed too.
+    saved = json.loads((folder / "preview.review.json").read_text())
+    saved.pop("first")
+    saved["scenes"] = [{"name": n, "from": a, "to": b} for n, a, b in (("A", 0, 1), ("B", 1, 1.5), ("C", 1.5, 2.5))]
+    saved["notes"] = [{"id": i, "status": "open", "kind": "change", "scope": "moment", "scene": s, "t": t, "frame": int(t * 60), "spot": None, "text": s} for i, s, t in ((1, "A", 0.5), (2, "B", 1.2), (3, "C", 2))]
+    (folder / "preview.review.json").write_text(json.dumps(saved))
+    titles = json.loads((folder / "preview.captions.json").read_text())
+    titles["captions"] = [{**titles["captions"][0], "id": i, "from_ms": a, "to_ms": b} for i, a, b in (("a", 0, 1000), ("b", 1000, 1500), ("over", 800, 2000), ("c", 1500, 2500))]
+    (folder / "preview.captions.json").write_text(json.dumps(titles))
+    code = stored()[0]
+    assert drop(1) == 200 and abs(length() - 2) < 0.05
+    seen = look()
+    assert [(s["name"], s["from"], s["to"]) for s in seen["scenes"]] == [("A", 0, 1), ("C", 1, 2)]
+    assert [(c["id"], c["from_ms"], c["to_ms"]) for c in seen["titles"]["captions"]] == [("a", 0, 1000), ("over", 800, 1500), ("c", 1000, 2000)]
+    assert [(n["id"], n["scene"], n["t"], n["frame"]) for n in seen["notes"]] == [(1, "A", 0.5, 30), (3, "C", 1.5, 90), (4, "C", 1, 60)] and "deleted here" in seen["notes"][2]["text"]
+    assert stored()[0] == code and [s["name"] for s in stored()[1]["scenes"]] == ["Same", "Same (2)"]
+    # The note about B outlives the scene it was on.
+    assert drop(1) == 200 and [(n["id"], n["scene"]) for n in look()["notes"]] == [(1, "A"), (4, "A"), (5, "A")]
+    assert [(c["name"], c["from"], c["to"], c["note"]) for c in json.loads((folder / "preview.review.json").read_text())["cut"]] == [("B", 1, 1.5, 4), ("C", 1, 2, 5)]
+    assert drop(0) == 400 and abs(length() - 1) < 0.05
+
     assert post("/api/close", {})[0] == 200 and call(base + "/api/review")[0] == 409
     assert [f["id"] for f in json.loads(call(base + "/api/studio")[1])["films"]] == ["spring_2", "spring"]
     assert call(base + "/cover/spring")[0] == 200 and call(base + "/cover/..")[0] == 404
@@ -314,4 +427,53 @@ assert start.older("2.1.9", "2.1.10") and not start.older("10.0", "9.9") and not
 have = lambda *states: [{"state": s} for s in states]
 assert start.summary(have("ok", "ok")) == "No installations or updates are required."
 assert "1 update is available" in start.summary(have("ok", "old")) and not start.summary(have("old", "missing"))
+assert not start.summary(have("ok", "untested"))
+
+# Setup installs the tested version of Bloodshot, never offers a newer one, and points out any other version.
+assert start.TESTED[:7] in (finitetimeline.HERE / "README.md").read_text()
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder).resolve()
+    git = lambda *a: subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "one")
+    studio.find_bloodshot, studio.bloodshot_ready, tested = lambda: folder, lambda f: True, start.TESTED
+    start.MAC, start.platform = True, type("Mac", (), {"machine": lambda: "arm64", "mac_ver": lambda: ("26.0",)})
+    other = start.check_bloodshot(True)
+    assert other["state"] == "untested" and f"git checkout --quiet {tested}" in other["fix"] and "pull" not in other["fix"], other
+    start.TESTED = git("rev-parse", "HEAD")
+    same = start.check_bloodshot(True)
+    assert same["state"] == "ok" and "Do not update" in same["note"] and "fix" not in same, same
+    start.TESTED, studio.find_bloodshot = tested, lambda: None
+    assert f"git checkout --quiet {tested}" in start.check_bloodshot(True)["fix"]
+
+# Starting it again opens the copy that runs, replaces it if the program has changed since, and leaves other folders' copies alone.
+with tempfile.TemporaryDirectory() as folder:
+    folder, began = Path(folder).resolve(), []
+    for name in ("one", "two"):
+        (folder / name).mkdir()
+        for f in ("start.py", "studio.py", "finitetimeline.py", "welcome.html", "index.html", "check.js"):
+            shutil.copy(finitetimeline.HERE / f, folder / name)
+    env = {**os.environ, "FINITETIMELINE_FILMS": str(folder / "films"), "FINITETIMELINE_DEMO": str(folder / "demo")}
+    env.pop("FINITETIMELINE_SETTINGS", None)
+
+    def begin(name):
+        began.append(subprocess.Popen([os.sys.executable, "-u", "start.py", "--no-open", "--port", "8370"], cwd=folder / name, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True))
+        said = ""
+        while "running at" not in said:
+            said += began[-1].stdout.readline() or "(ended) running at"
+        return said
+
+    try:
+        assert "8370" in begin("one")
+        assert "already running at http://localhost:8370" in begin("one") and began[1].wait(10) == 0
+        assert "http://localhost:8371" in begin("two")
+        with (folder / "one/studio.py").open("a") as f:
+            f.write("# changed\n")
+        said = begin("one")
+        assert "takes its place" in said and "http://localhost:8370" in said, said
+        assert began[0].wait(10) == 0 and began[2].poll() is None and began[3].poll() is None
+    finally:
+        for p in began:
+            p.kill()
+            p.communicate()
 print("ok")
