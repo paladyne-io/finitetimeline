@@ -1,25 +1,23 @@
 # finiteTimeline
 
-**Describe a short film, then change it by leaving notes on the picture.**
+**Describe a short film, then change it by leaving notes on the scene.**
 
-finiteTimeline makes films with code, but you do not have to write any. You describe a film and
-get a first version. Then you play it, click the part of the picture you mean, and type what you want. An AI assistant reads your notes
-and changes the code. You can also edit the captions yourself, on the picture.
+finiteTimeline makes films with code. Describe what you want and
+get a first version. Then play it, click the part of the scene and type what you want. An AI assistant reads your notes
+and changes the code. You can also edit the captions yourself, on each scene.
 
 It was written for films made with [Bloodshot](https://github.com/anomalyco/bloodshot), a
-film studio written in the [Blood](https://github.com/anomalyco/blood) language. The notes
-work with any MP4.
+film studio written in the [Blood](https://github.com/anomalyco/blood) language.
 
-This is an independent project. It is not affiliated with Bloodshot, Blood or Anomaly, and it
-contains none of their code.
+This is an independent project. It is not affiliated with Bloodshot, Blood or Anomaly.
 
 ## How it works
 
-The film is a program, not a recording. Code describes every picture: where the sun is at 3.2 seconds, or
-how brightly the 7 glows. Bloodshot runs that code on your Mac's graphics chip and draws 60 pictures for each
+The film is a program, not a recording. Code describes every scene: where the sun is at 3 seconds in, or
+how brightly the text glows. Bloodshot runs that code on your Mac and draws 60 pictures for each
 second of film. So "make the year bolder" can be a small edit to the code.
 
-finiteTimeline is a page in your browser, with a small Python program behind it. It keeps a preview of the
+finiteTimeline runs in your browser with a small Python program behind it. It keeps a preview of the
 film, your notes, the captions and the film's code. The captions are drawn on top of the preview, so you can edit them
 without rendering anything.
 
@@ -66,10 +64,6 @@ git clone https://github.com/paladyne-io/finitetimeline.git ~/finitetimeline
 ~/finitetimeline/start.command
 ```
 
-It makes the same checks and asks the same questions. Next time, double-click `start.command`.
-macOS may refuse to open it if you downloaded the folder as a ZIP file. The commands above avoid
-that.
-
 ### What you need
 
 | You have | You can |
@@ -89,7 +83,7 @@ here. It also finds a copy in `~/bloodshot`, or in a `bloodshot` folder next to 
 is somewhere else, set `BLOODSHOT` to its path.
 
 **Do not update Bloodshot yourself.** This version of finiteTimeline was developed with Bloodshot
-`0d3bc83`, of 28 December 2026, and the setup installs exactly that version. Bloodshot changes quickly.
+`0d3bc83`, of 28 December 2026, and the setup installs that version. Bloodshot changes quickly.
 Another version is likely to break finiteTimeline and films you have made. A later version of
 finiteTimeline will be able to update it for you.
 
@@ -122,11 +116,10 @@ screen and the seconds it lasts. For music, use your own file or ask Claude to c
 seconds and needs neither Bloodshot nor Claude. Your descriptions become the first notes.
 
 "Make the first version" has Claude Code write the real film from those notes. A 6
-second film with two scenes took five minutes, and longer films take longer. You can cancel it, and
+second film with two scenes should take about five minutes. You can cancel it, and
 undo it afterwards. After that, you change the film by leaving more notes.
 
-Films are kept in `Movies/finiteTimeline`, one folder for each film. The demo is a copy too. Delete
-the `my-demo` folder to get a fresh one.
+Films are kept in `Movies/finiteTimeline`, one folder for each film.
 
 ## Adding a scene at the end
 
@@ -134,7 +127,7 @@ the `my-demo` folder to get a fresh one.
 it lasts, and which words appear, if any. The new scene holds the last picture at first, and your description
 becomes a note. Press "Make these changes" to have it made. Until then the scene is not in the film's code.
 
-If you chose your own music file, it was cut to the film's first length, so a new scene is silent. Adding a
+If you choose your own music file, it will be cut to the film's first length, so a new scene is silent. Adding a
 scene also means that earlier changes can no longer be undone with "Undo the last changes".
 
 Adding and deleting scenes works for the demo and for movies made on the welcome page. For a film you opened yourself, the program does
