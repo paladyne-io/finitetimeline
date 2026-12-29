@@ -29,6 +29,7 @@ inline float dm_seven(float2 p) {
     return min(dm_seg(p, float2(-0.55f, 1.0f), float2(0.55f, 1.0f)), dm_seg(p, float2(0.55f, 1.0f), float2(-0.18f, -1.0f)));
 }
 inline float3 dm_tube(float d, float3 c, float on) {
+    d = max(d - 0.035f, 0.0f);  // Thicker tubes: a bolder year.
     const float core = smoothstep(0.050f, 0.022f, d);
     const float glass = smoothstep(0.066f, 0.054f, d) * 0.018f;
     const float halo = 0.0075f / (d * d + 0.010f) + 0.020f / (d + 0.12f);

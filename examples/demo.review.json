@@ -1,5 +1,9 @@
 {
-  "title": "Demo",
+  "film": "demo.mp4",
+  "fps": 60.0,
+  "duration": 7.25,
+  "width": 960,
+  "height": 540,
   "captions_file": "demo.captions.json",
   "preview_film": "demo.mp4",
   "scenes": [
@@ -7,14 +11,31 @@
       "name": "2026",
       "from": 0,
       "to": 1.875,
-      "source": "demo/main.blood"
+      "source": "examples/demo/main.blood"
     },
     {
       "name": "2027 sunrise",
       "from": 1.875,
       "to": 7.25,
-      "source": "demo/main.blood for timing, demo/shaders.blood for the picture"
+      "source": "examples/demo/main.blood for timing, examples/demo/shaders.blood for the picture"
     }
   ],
-  "notes": []
+  "notes": [
+    {
+      "id": 3,
+      "status": "done",
+      "kind": "change",
+      "scope": "moment",
+      "scene": "2026",
+      "t": 0.0,
+      "frame": 0,
+      "spot": {
+        "x": 0.4776,
+        "y": 0.4834
+      },
+      "text": "Make the year bolder",
+      "created": "2026-12-29 02:52",
+      "reply": "The year's neon lines are now about twice as thick, and 2027 matches so the lines don't change weight at the cut."
+    }
+  ]
 }

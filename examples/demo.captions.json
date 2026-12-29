@@ -36,10 +36,10 @@
     },
     {
       "id": "end",
-      "text": "Then pause and leave a note.",
+      "text": "A new era dawns",
       "from_ms": 4700,
       "to_ms": 7000,
-      "x": 896,
+      "x": 480.0,
       "y": 444,
       "size": 30,
       "weight": 600,
@@ -48,7 +48,7 @@
         245,
         250
       ],
-      "align": "right"
+      "align": "center"
     }
   ]
 }
