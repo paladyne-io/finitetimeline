@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id), film = $('film'), strip = $('strip'), text = document.body.dataset;
-const LENGTH = 11.25, NOTE = [4.6, 7];
+const LENGTH = 34, NOTE = [16.2, 19.6];
 const clock = t => `0:${t.toFixed(1).padStart(4, '0')}`;
 
 function draw() {
@@ -28,7 +28,7 @@ strip.onpointerdown = e => { held = true; strip.setPointerCapture(e.pointerId); 
 strip.onpointermove = e => { if (held) at(e); };
 strip.onpointerup = strip.onpointercancel = () => { held = false; };
 strip.onkeydown = e => {
-  const by = { ArrowLeft: -.5, ArrowRight: .5, Home: -LENGTH, End: LENGTH }[e.key];
+  const by = { ArrowLeft: -1, ArrowRight: 1, Home: -LENGTH, End: LENGTH }[e.key];
   if (by) { e.preventDefault(); film.pause(); seek(film.currentTime + by); }
 };
 

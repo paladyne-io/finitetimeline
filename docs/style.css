@@ -39,12 +39,10 @@ header a:hover { color: var(--ink); }
 .player { margin-top: 36px; }
 .screen { position: relative; border-radius: 10px 10px 0 0; overflow: hidden; background: #000; }
 .screen video { width: 100%; aspect-ratio: 16 / 9; }
-.mark, .pin { background: #161616; border: 3px solid var(--note); border-radius: 50%; }
-.mark { position: absolute; left: 80%; top: 32%; width: 34px; height: 34px; margin: -17px; display: grid; place-items: center; font: 600 15px system-ui; }
 .bubble { position: absolute; right: 3%; top: 45%; max-width: min(300px, 46%); padding: 10px 16px 12px; border-radius: 10px; background: #14161fee; font-size: 16px; line-height: 1.45; }
 .bubble b { display: block; color: var(--note); font-size: 14px; font-weight: 600; }
-.mark, .bubble { opacity: 0; transition: opacity .25s; }
-.noted .mark, .noted .bubble { opacity: 1; }
+.bubble { opacity: 0; transition: opacity .25s; }
+.noted .bubble { opacity: 1; }
 .controls { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #14161f; }
 .controls button { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 15px; font: 16px system-ui; color: var(--ink); background: #20232f; border: 1px solid #3a3f52; border-radius: 7px; cursor: pointer; }
 .controls button:hover { border-color: var(--soft); }
@@ -56,7 +54,7 @@ header a:hover { color: var(--ink); }
 .over { position: absolute; inset: 0 14px; pointer-events: none; }
 .over i { position: absolute; }
 .head { top: 9px; bottom: 9px; width: 2px; margin-left: -1px; background: #6db8f2; }
-.pin { top: 3px; width: 13px; height: 13px; margin-left: -6px; background: var(--note); border: 0; }
+.pin { top: 3px; width: 13px; height: 13px; margin-left: -6px; background: var(--note); border-radius: 50%; }
 
 section { padding-block: clamp(56px, 8vw, 96px); }
 .tint { background: var(--deep); }
@@ -110,12 +108,12 @@ footer p + p { margin-top: 12px; }
   .hero .lead { font-size: 18px; }
   .player { margin-inline: -20px; }
   .screen, .strip { border-radius: 0; }
-  .bubble { font-size: 14px; padding: 6px 11px 8px; top: 48%; max-width: 56%; }
+  .bubble { font-size: 14px; padding: 6px 11px 8px; top: 4%; max-width: 62%; }
   .bubble b { font-size: 13px; }
-  .mark { width: 26px; height: 26px; margin: -13px; font-size: 13px; border-width: 2px; }
   .strip .scenes { height: 56px; }
+  .strip .scenes span { padding: 3px 4px; font-size: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .mark, .bubble { transition: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .bubble { transition: none; } }
 /* Japanese has no spaces, so keep each heading line whole on a phone. */
 :lang(ja) :is(h1, h2, h3) { word-break: auto-phrase; }
 @media (max-width: 620px) { :lang(ja) h1 { font-size: min(26px, 6.6vw); } :lang(ja) h2 { font-size: min(24px, 6.2vw); } }

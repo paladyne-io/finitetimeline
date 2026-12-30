@@ -14,7 +14,7 @@
 <meta property="og:title" content="Finite Timeline: make short films by describing them">
 <meta property="og:description" content="An AI movie production and editing app for short films, for the Mac. Describe a film, then change it by leaving notes on the scene.">
 <meta property="og:url" content="https://finitetimeline.com/">
-<meta property="og:image" content="https://finitetimeline.com/media/share.jpg">
+<meta property="og:image" content="https://finitetimeline.com/media/film-share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -44,18 +44,17 @@
 
     <div class="player" id="player">
       <div class="screen" id="screen">
-        <video id="film" src="media/demo.mp4" poster="media/demo.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="Demo film, 11 seconds: a shooting star crosses the year 2026 in neon, then 2027 lights up as the sun rises over water."></video>
-        <span class="mark" aria-hidden="true">1</span>
-        <p class="bubble" aria-hidden="true"><b>A note, as in the app</b>Make the 7 warmer, like the sun behind it</p>
+        <video id="film" src="media/film.mp4" poster="media/film.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="Demo film, 34 seconds: a neon window shows the setup finishing, then the Finite Timeline app, which turns into a full-colour 3D view. A laptop plays a film, and three dots and a cursor ask what you will make."></video>
+        <p class="bubble" aria-hidden="true"><b>The real note behind this change</b>Transform the video into a full colored detailed 3D view. Bring it to life!</p>
       </div>
       <div class="controls">
         <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg><span>Play</span></button>
         <button type="button" id="sound">Sound on</button>
         <span class="clock" id="clock"></span>
       </div>
-      <div class="strip" id="strip" role="slider" tabindex="0" aria-label="Position in the demo film" aria-valuemin="0" aria-valuemax="11.25" aria-valuenow="0">
-        <div class="scenes"><span style="flex: 1.875 1 0; background-image: url(media/scene-1.jpg)">2026</span><span style="flex: 5.375 1 0; background-image: url(media/scene-6.jpg)">2027 sunrise</span><span style="flex: 4 1 0; background-image: url(media/scene-10.jpg)">Ending</span></div>
-        <div class="over"><i class="pin" style="left: 46.2%"></i><i class="head" id="head"></i></div>
+      <div class="strip" id="strip" role="slider" tabindex="0" aria-label="Position in the demo film" aria-valuemin="0" aria-valuemax="34" aria-valuenow="0">
+        <div class="scenes"><span style="flex: 10 1 0; background-image: url(media/film-1.jpg)">Opening</span><span style="flex: 12.5 1 0; background-image: url(media/film-2.jpg)">The message</span><span style="flex: 7.5 1 0; background-image: url(media/film-3.jpg)">Call to action</span><span style="flex: 4 1 0; background-image: url(media/film-4.jpg)">Ending</span></div>
+        <div class="over"><i class="pin" style="left: 53.6%"></i><i class="head" id="head"></i></div>
       </div>
     </div>
   </div>

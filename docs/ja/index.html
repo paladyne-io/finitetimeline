@@ -14,7 +14,7 @@
 <meta property="og:title" content="Finite Timeline：言葉で説明して作る短い動画">
 <meta property="og:description" content="短い動画のための、Mac 用 AI 映像制作・編集アプリです。動画を言葉で説明し、シーンにメモを付けて変更します。">
 <meta property="og:url" content="https://finitetimeline.com/ja/">
-<meta property="og:image" content="https://finitetimeline.com/media/share.jpg">
+<meta property="og:image" content="https://finitetimeline.com/media/film-share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -44,18 +44,17 @@
 
     <div class="player" id="player">
       <div class="screen" id="screen">
-        <video id="film" src="../media/demo.mp4" poster="../media/demo.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="11 秒のデモ動画。ネオンの 2026 の上を流れ星が横切り、水面の向こうに日が昇って 2027 が光る。"></video>
-        <span class="mark" aria-hidden="true">1</span>
-        <p class="bubble" aria-hidden="true"><b>アプリで付けるメモの例</b>7 を後ろの太陽のように暖かい色に</p>
+        <video id="film" src="../media/film.mp4" poster="../media/film.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="34 秒のデモ動画。ネオンのウィンドウでセットアップが終わり、次に Finite Timeline の画面が現れて、フルカラーの 3D に変わる。ノートパソコンで動画が再生され、最後に 3 つの点とカーソルが現れる。"></video>
+        <p class="bubble" aria-hidden="true"><b>この変更を頼んだ実際のメモ</b>動画をフルカラーの細かい 3D に変えて。生き生きと！</p>
       </div>
       <div class="controls">
         <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg><span>再生</span></button>
         <button type="button" id="sound">音を出す</button>
         <span class="clock" id="clock"></span>
       </div>
-      <div class="strip" id="strip" role="slider" tabindex="0" aria-label="デモ動画の再生位置" aria-valuemin="0" aria-valuemax="11.25" aria-valuenow="0">
-        <div class="scenes"><span style="flex: 1.875 1 0; background-image: url(../media/scene-1.jpg)">2026</span><span style="flex: 5.375 1 0; background-image: url(../media/scene-6.jpg)">2027 日の出</span><span style="flex: 4 1 0; background-image: url(../media/scene-10.jpg)">エンディング</span></div>
-        <div class="over"><i class="pin" style="left: 46.2%"></i><i class="head" id="head"></i></div>
+      <div class="strip" id="strip" role="slider" tabindex="0" aria-label="デモ動画の再生位置" aria-valuemin="0" aria-valuemax="34" aria-valuenow="0">
+        <div class="scenes"><span style="flex: 10 1 0; background-image: url(../media/film-1.jpg)">オープニング</span><span style="flex: 12.5 1 0; background-image: url(../media/film-2.jpg)">メッセージ</span><span style="flex: 7.5 1 0; background-image: url(../media/film-3.jpg)">呼びかけ</span><span style="flex: 4 1 0; background-image: url(../media/film-4.jpg)">最後</span></div>
+        <div class="over"><i class="pin" style="left: 53.6%"></i><i class="head" id="head"></i></div>
       </div>
     </div>
   </div>
