@@ -1,8 +1,8 @@
-# finiteTimeline
+# Finite Timeline
 
 **Describe a short film, then change it by leaving notes on the scene.**
 
-finiteTimeline makes films with code. Describe what you want and
+Finite Timeline makes films with code. Describe what you want and
 get a first version. Then play it, click the part of the scene and type what you want. An AI assistant reads your notes
 and changes the code. You can also edit the captions yourself, on each scene.
 
@@ -17,7 +17,7 @@ The film is a program, not a recording. Code describes every scene: where the su
 how brightly the text glows. Bloodshot runs that code on your Mac and draws 60 pictures for each
 second of film. So "make the year bolder" can be a small edit to the code.
 
-finiteTimeline runs in your browser with a small Python program behind it. It keeps a preview of the
+Finite Timeline runs in your browser with a small Python program behind it. It keeps a preview of the
 film, your notes, the captions and the film's code. The captions are drawn on top of the preview, so you can edit them
 without rendering anything.
 
@@ -38,7 +38,7 @@ since last time and uses the others again. A full render makes every scene again
 This is the easiest way. Open Claude Code on your Mac and paste this:
 
 > Clone https://github.com/paladyne-io/finitetimeline into ~/finitetimeline, then read
-> .claude/skills/setup/SKILL.md in it and follow it to set up finiteTimeline on this computer.
+> .claude/skills/setup/SKILL.md in it and follow it to set up Finite Timeline on this computer.
 
 Claude checks what is installed, explains what each part is for, and asks before it installs or
 updates anything. If you have everything already, it says so. Then it opens the welcome page, where
@@ -74,18 +74,18 @@ git clone https://github.com/paladyne-io/finitetimeline.git ~/finitetimeline
 
 You need a Mac with Apple silicon and macOS 15 or later to render, and about 1 GB of disk space for
 Bloodshot. Bloodshot itself also runs on Linux, and has experimental support for Windows. The limit
-is here: the films finiteTimeline makes are drawn with Metal, Apple's graphics language, and
-finiteTimeline has only been tested on a Mac. Playing films, leaving notes and editing captions may
+is here: the films Finite Timeline makes are drawn with Metal, Apple's graphics language, and
+Finite Timeline has only been tested on a Mac. Playing films, leaving notes and editing captions may
 work on Linux.
 
 The setup downloads its source folder, because the ready-made `bloodshot` command is not enough
 here. It also finds a copy in `~/bloodshot`, or in a `bloodshot` folder next to this one. If yours
 is somewhere else, set `BLOODSHOT` to its path.
 
-**Do not update Bloodshot yourself.** This version of finiteTimeline was developed with Bloodshot
+**Do not update Bloodshot yourself.** This version of Finite Timeline was developed with Bloodshot
 `0d3bc83`, of 28 December 2026, and the setup installs that version. Bloodshot changes quickly.
-Another version is likely to break finiteTimeline and films you have made. A later version of
-finiteTimeline will be able to update it for you.
+Another version is likely to break Finite Timeline and films you have made. A later version of
+Finite Timeline will be able to update it for you.
 
 To check for other updates later, run `./start.command --setup`. To only see what is installed, run
 `./start.command --check`.
@@ -111,6 +111,14 @@ To change your choice, run `./start.command --browser "Google Chrome"`.
 Give it a title and say what it is about. You can start from a greeting, an announcement, a short
 story or a single scene. Then choose a look, and set what happens in each scene, the words on
 screen and the seconds it lasts. For music, use your own file or ask Claude to compose something.
+
+You can also add up to 20 pictures, such as screenshots, photos, drawings or a logo. Each one has a switch:
+
+- **Reference** is the usual choice. Claude looks at the picture and draws its own version, in the colours and style of the film.
+- **Prop** puts the picture itself in the film. Use it when the picture has to be exact, such as a logo or a real screenshot.
+
+Say what each picture is and which scene it is for. The pictures are sent to Claude when it works on the film, so leave out
+anything private.
 
 "Create movie" makes a storyboard: your words, timing and music on a plain background, without pictures. It takes a few
 seconds and needs neither Bloodshot nor Claude. Your descriptions become the first notes.
@@ -149,6 +157,10 @@ without clicking. Each note is saved with its time, frame, scene and spot.
 
 "Change this" asks for something different. "Keep this" protects a part you like, so that it
 is not altered while something else is being fixed.
+
+In the demo and in movies made on the welcome page, "Attach a picture" adds a picture to the note. It has the same
+Reference and Prop switch. The film's pictures are listed under the notes. A picture that the film shows cannot be removed
+until Claude has taken it out of the film.
 
 When you have finished, press "Make these changes" and Claude Code does the work. Without Claude Code, press
 "Copy request for your assistant" and paste the request to any assistant that can edit your

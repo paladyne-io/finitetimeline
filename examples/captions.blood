@@ -1,4 +1,4 @@
-/// Reads finiteTimeline captions in a Bloodshot film. Copy this file into your film's folder,
+/// Reads Finite Timeline captions in a Bloodshot film. Copy this file into your film's folder,
 /// change the namespace, load the captions once, and call `draw_captions` last in your painter.
 /// Set FILM_CAPTIONS to a file with an empty list to render a caption-free preview copy.
 namespace bloodshot.your_film

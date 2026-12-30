@@ -1,4 +1,4 @@
-/// The finiteTimeline demo: 2026 goes out, 2027 lights up and the sun rises behind it.
+/// The Finite Timeline demo: 2026 goes out, 2027 lights up and the sun rises behind it.
 /// render.sh copies this folder into Bloodshot and renders it.
 namespace bloodshot.finitetimeline_demo
 
@@ -135,7 +135,7 @@ priv fn film(wav: str) -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env,
     let _ = seq.beat("Ending")
     seq.seek(bloodshot.ms(FILM_MS))
     bloodshot.Scene<Film> {
-        title: "finiteTimeline demo", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("demo.captions.json")?, dawn }, shaders: move bank
+        title: "Finite Timeline demo", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("demo.captions.json")?, dawn }, shaders: move bank
         spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?
         cuts: [bloodshot.ms(1875)], audio: [bloodshot.AudioClip.single(wav)]
     }
@@ -158,7 +158,7 @@ pub fn run(args: Vec<str>) -> u8 needs {
             }
             .None => 0u8
         }
-    } catch { e => { std.sys.Stdio.eprintln("finiteTimeline demo: ${e.detail}"); 1u8 } }
+    } catch { e => { std.sys.Stdio.eprintln("Finite Timeline demo: ${e.detail}"); 1u8 } }
 }
 
 pub fn main() -> u8 {

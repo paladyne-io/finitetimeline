@@ -7,6 +7,7 @@ start.py runs this. Films are kept in ~/Movies/finiteTimeline, one folder each:
     brief.json             what the person asked for
     code/                  the film's code
     music.wav              the music, if any, cut to the film's length
+    pictures/              pictures the person added for Claude, if any
 """
 import hashlib
 import json
@@ -30,6 +31,8 @@ SETTINGS = Path(os.environ.get("FINITETIMELINE_SETTINGS") or HERE / "settings.js
 # What this program was when it started. start.py compares it with the files, to see if a running copy is out of date.
 VERSION = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("finitetimeline.py", "start.py", "studio.py"))).hexdigest()[:12]
 MUSIC_LIMIT = 300 * 1024 * 1024
+PICTURE_LIMIT = 40 * 1024 * 1024
+MOST_PICTURES = 20
 LONGEST = 180  # seconds
 MOST_SCENES = 12
 LENGTH = re.compile(r"(const FILM_MS: u64 = )([\d_]+)")  # the film's length in its code
@@ -95,7 +98,7 @@ def shade(colour):
 class Studio:
     def __init__(self):
         self.temp = Path(tempfile.mkdtemp(prefix="finitetimeline-studio-"))
-        self.music = {}
+        self.music, self.pictures = {}, {}
         self.open_film = self.code = None
 
     def folders(self):
@@ -165,22 +168,95 @@ class Studio:
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(middle), "-i", str(film), "-frames:v", "1", "-vf", "scale=640:-2", str(path)], check=True)
         return path
 
-    def add_music(self, source, size, name):
-        """Takes a sound file from the page. Returns how the page should refer to it."""
-        if not 0 < size <= MUSIC_LIMIT:
-            raise ValueError("Choose a sound file of up to 300 MB.")
+    def take(self, source, size, kind):
+        """Stores a file the page sends. Returns a token for it, its path, and whether all of it arrived."""
         token = secrets.token_hex(8)
-        path = self.temp / f"music-{token}"
+        path = self.temp / f"{kind}-{token}"
         with path.open("wb") as f:
             while size > 0 and (chunk := source.read(min(size, 1 << 18))):
                 f.write(chunk)
                 size -= len(chunk)
+        return token, path, not size
+
+    def add_picture(self, source, size):
+        """Takes a picture from the page, which has already made it a PNG. It belongs to no film until it is kept."""
+        if not 0 < size <= PICTURE_LIMIT:
+            raise ValueError("That picture is too large.")
+        token, path, whole = self.take(source, size, "picture")
+        # A picture that cannot be read would stop every later render, so read all of it now.
+        found = subprocess.run(["ffprobe", "-v", "error", "-f", "png_pipe", "-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames",
+                                "-of", "json", str(path)], capture_output=True, text=True)
+        stream = (json.loads(found.stdout or "{}").get("streams") or [{}])[0]
+        if not whole or found.returncode or found.stderr or stream.get("codec_name") != "png" or stream.get("nb_read_frames") != "1" \
+                or not 0 < max(stream["width"], stream["height"]) <= 1920:
+            path.unlink()
+            raise ValueError("That file could not be read as a picture.")
+        self.pictures[token] = {"path": path, "width": stream["width"], "height": stream["height"]}
+        return {"picture": token}
+
+    def wanted_picture(self, item):
+        """Checks what the page says about a picture it sent."""
+        token = item.get("picture")
+        if not isinstance(token, str) or token not in self.pictures:
+            raise ValueError("Choose the pictures again.")
+        if item.get("use") not in ("reference", "prop"):
+            raise ValueError("Choose whether the picture is a reference or a prop.")
+        return {"token": token, "name": text(item.get("name"), 300, "A picture's name"), "use": item["use"], "about": text(item.get("about"), 500, "What you say about a picture")}
+
+    def keep_picture(self, folder, item, others):
+        """Copies a picture into a film's folder, under a plain name that no other picture there has."""
+        base = re.sub(r"[^a-z0-9]+", "-", Path(item["name"]).stem.lower()).strip("-")[:40].strip("-") or "picture"
+        (folder / "pictures").mkdir(exist_ok=True)
+        name, n = f"{base}.png", 2
+        while name in [p["file"] for p in others] or (folder / "pictures" / name).exists():
+            name, n = f"{base}-{n}.png", n + 1
+        found = self.pictures[item["token"]]
+        shutil.copy(found["path"], folder / "pictures" / name)
+        return {"file": name, "use": item["use"], "about": item["about"], "width": found["width"], "height": found["height"]}
+
+    def attach(self, body):
+        """Adds a picture to the open film."""
+        review, item = ft.Handler.review, self.wanted_picture(body)
+        with ft.LOCK:
+            data = review.load()
+            pictures = data.setdefault("pictures", [])
+            if len(pictures) >= MOST_PICTURES:
+                raise ValueError(f"A film can have up to {MOST_PICTURES} pictures.")
+            pictures.append(self.keep_picture(review.path.parent, item, pictures))
+            review.save(data)
+        return {"file": pictures[-1]["file"]}
+
+    def detach(self, body):
+        """Takes a picture out of the open film, unless the film's code still shows it. Rendering would fail then."""
+        review, name, helper = ft.Handler.review, body.get("file"), ft.Handler.assistant
+        with ft.LOCK:
+            data = self.idle()
+            if name not in [p["file"] for p in data.get("pictures", [])]:
+                raise ValueError("That picture is no longer there.")
+            shows = lambda sources: any(f"/{name}".encode() in s for s in sources)
+            if shows(p.read_bytes() for p in self.code.rglob("*.blood")):
+                raise ValueError(f"The film shows “{name}”. Leave a note asking to take it out, have that done, and then remove it here.")
+            if helper and helper.last and shows(helper.last["before"].values()):
+                helper.forget()  # Undo would bring back code that shows it
+            data["pictures"] = [p for p in data["pictures"] if p["file"] != name]
+            for n in data["notes"]:
+                if n.get("picture") == name:
+                    del n["picture"]
+            review.save(data)
+            (review.path.parent / "pictures" / name).unlink(missing_ok=True)
+        return {}
+
+    def add_music(self, source, size, name):
+        """Takes a sound file from the page. Returns how the page should refer to it."""
+        if not 0 < size <= MUSIC_LIMIT:
+            raise ValueError("Choose a sound file of up to 300 MB.")
+        token, path, whole = self.take(source, size, "music")
         # The file is only ever read as sound. Formats that can point at other files are refused.
         found = subprocess.run(["ffprobe", "-v", "error", "-format_whitelist", "mp3,wav,flac,ogg,aac,aiff,mov,caf,matroska",
                                 "-select_streams", "a:0", "-show_entries", "stream=codec_name:format=duration", "-of", "json", str(path)],
                                capture_output=True, text=True)
         data = json.loads(found.stdout or "{}")
-        if size or found.returncode or not data.get("streams") or not data.get("format", {}).get("duration"):
+        if not whole or found.returncode or not data.get("streams") or not data.get("format", {}).get("duration"):
             path.unlink()
             raise ValueError("That file could not be read as music. Try an MP3, M4A or WAV file.")
         for old in self.music.values():
@@ -218,11 +294,15 @@ class Studio:
             raise ValueError("Choose what to do about music.")
         if body["sound"] == "file" and body.get("music") not in self.music:
             raise ValueError("Choose the music file again.")
+        pictures = body.get("pictures") or []
+        if not isinstance(pictures, list) or len(pictures) > MOST_PICTURES:
+            raise ValueError(f"A film can have up to {MOST_PICTURES} pictures.")
+        pictures = [self.wanted_picture(p) for p in pictures]
         return {"title": text(body.get("title"), 80, "The title", needed=True), "about": about, "theme": THEMES[theme][0],
-                "mood": THEMES[theme][5], "look": text(body.get("look"), 500, "The look"), "sound": body["sound"], "scenes": scenes}, THEMES[theme]
+                "mood": THEMES[theme][5], "look": text(body.get("look"), 500, "The look"), "sound": body["sound"], "scenes": scenes}, THEMES[theme], pictures
 
     def create(self, body):
-        brief, (_, back, middle, glow, ink, _) = self.brief(body)
+        brief, (_, back, middle, glow, ink, _), wanted = self.brief(body)
         slug = re.sub(r"[^a-z0-9]+", "_", brief["title"].lower()).strip("_")[:40].rstrip("_")
         slug = slug if re.match(r"[a-z]", slug) else f"film_{slug}".rstrip("_")
         FILMS.mkdir(parents=True, exist_ok=True)
@@ -244,13 +324,16 @@ class Studio:
                       "BACK_BYTES": ", ".join(f"{c}u8" for c in parts(back))}
             for path in (work / "code").glob("*.blood"):
                 path.write_text(re.sub(r"@([A-Z_]+)@", lambda m: str(values[m[1]]), path.read_text()))
-            ft.write(work / "brief.json", brief)
+            pictures = []
+            for item in wanted:
+                pictures.append(self.keep_picture(work, item, pictures))
+            ft.write(work / "brief.json", {**brief, "pictures": pictures})
             ft.write(work / "preview.captions.json", {"width": 960, "height": 540, "captions": [
                 {"id": f"scene{i}", "text": s["words"], "from_ms": round(at * 1000), "to_ms": round((at + s["seconds"]) * 1000),
                  "x": 480.0, "y": 430.0, "size": 34, "weight": 600, "ink": parts(ink), "align": "center"}
                 for i, (s, at) in enumerate(zip(brief["scenes"], starts), 1)]})
             ft.write(work / "preview.review.json", {"title": brief["title"], "first": True, "captions_file": "preview.captions.json",
-                     "preview_film": "preview.mp4", "scenes": [{"name": s["name"], "from": at, "to": at + s["seconds"], "source": "code/main.blood"}
+                     "preview_film": "preview.mp4", "pictures": pictures, "scenes": [{"name": s["name"], "from": at, "to": at + s["seconds"], "source": "code/main.blood"}
                                                                for s, at in zip(brief["scenes"], starts)]})
             review = ft.Review(work / "preview.mp4", ft.probe(work / "preview.mp4"))
             whole = [brief["about"], f"The look: {brief['mood']} {brief['look']}".strip()]

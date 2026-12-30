@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finite Timeline：言葉で説明して作る短い動画</title>
+<meta name="description" content="短い動画のための、Mac 用 AI 映像制作・編集アプリです。動画を言葉で説明し、シーンにメモを付けて変更します。">
+<link rel="canonical" href="https://finitetimeline.com/ja/">
+<link rel="alternate" hreflang="en" href="https://finitetimeline.com/">
+<link rel="alternate" hreflang="ja" href="https://finitetimeline.com/ja/">
+<link rel="alternate" hreflang="x-default" href="https://finitetimeline.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Finite Timeline">
+<meta property="og:title" content="Finite Timeline：言葉で説明して作る短い動画">
+<meta property="og:description" content="短い動画のための、Mac 用 AI 映像制作・編集アプリです。動画を言葉で説明し、シーンにメモを付けて変更します。">
+<meta property="og:url" content="https://finitetimeline.com/ja/">
+<meta property="og:image" content="https://finitetimeline.com/media/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#070b18">
+<link rel="icon" href="../media/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
+</head>
+<body data-play="再生" data-pause="一時停止" data-on="音を出す" data-off="音を消す" data-copy="コピー" data-copied="コピーしました">
+
+<div class="hero">
+  <header class="wrap">
+    <a class="brand" href="../ja/"><img src="../media/icon.svg" alt="" width="34" height="34">Finite Timeline</a>
+    <a href="#how">使い方</a>
+    <a href="#pictures">手持ちの画像</a>
+    <a href="https://github.com/paladyne-io/finitetimeline">GitHub</a>
+    <a href="../" hreflang="en" lang="en">English</a>
+  </header>
+  <div class="wrap">
+    <h1><span>短い動画を言葉で説明。</span><span>シーンにメモを付けて変更。</span></h1>
+    <p class="lead">Finite Timeline は、Mac 用の AI 映像制作・編集アプリです。作りたい動画を説明すると、最初のバージョンができます。変えたい部分をクリックして、メモを入力してください。コードを書く必要はありません。</p>
+    <div class="actions">
+      <a class="button" href="#get">Mac で使う</a>
+      <button class="button second" type="button" id="watch">デモを見る</button>
+    </div>
+    <p class="facts">無料のオープンソースです。ご自分の Claude アカウントを使います。早期プレビュー版です。</p>
+
+    <div class="player" id="player">
+      <div class="screen" id="screen">
+        <video id="film" src="../media/demo.mp4" poster="../media/demo.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="11 秒のデモ動画。ネオンの 2026 の上を流れ星が横切り、水面の向こうに日が昇って 2027 が光る。"></video>
+        <span class="mark" aria-hidden="true">1</span>
+        <p class="bubble" aria-hidden="true"><b>アプリで付けるメモの例</b>7 を後ろの太陽のように暖かい色に</p>
+      </div>
+      <div class="controls">
+        <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg><span>再生</span></button>
+        <button type="button" id="sound">音を出す</button>
+        <span class="clock" id="clock"></span>
+      </div>
+      <div class="strip" id="strip" role="slider" tabindex="0" aria-label="デモ動画の再生位置" aria-valuemin="0" aria-valuemax="11.25" aria-valuenow="0">
+        <div class="scenes"><span style="flex: 1.875 1 0; background-image: url(../media/scene-1.jpg)">2026</span><span style="flex: 5.375 1 0; background-image: url(../media/scene-6.jpg)">2027 日の出</span><span style="flex: 4 1 0; background-image: url(../media/scene-10.jpg)">エンディング</span></div>
+        <div class="over"><i class="pin" style="left: 46.2%"></i><i class="head" id="head"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main>
+<section id="how">
+  <div class="wrap">
+    <h2>使い方</h2>
+    <p class="lead">動画はコードで作られています。そのため、Claude は一部だけを変え、残りはそのままにできます。</p>
+    <ol class="steps">
+      <li><h3>説明する</h3><p>どんな動画にしたいかを書きます。雰囲気を選び、シーンと長さを決めて、音楽を追加します。</p></li>
+      <li><h3>絵コンテを見る</h3><p>数秒で、無地の背景に字幕と音楽を付けた動画を再生できます。タイミングの確認に使います。</p></li>
+      <li><h3>最初のバージョンを作る</h3><p>Claude Code がすべてのシーンを描きます。下の 7 秒の動画は、約 4 分でできました。</p></li>
+      <li><h3>メモを付ける</h3><p>一時停止して、変えたい部分をクリックし、内容を入力します。Claude が動画を変更し、結果を表示します。</p></li>
+    </ol>
+    <figure class="shot"><img src="../media/review.jpg" alt="Finite Timeline のレビュー画面。ネオンのヨットの動画が一時停止していて、空に番号の付いた印がある。横には英語のメモ 2 件と、変更を実行するボタンがある。" width="1800" height="1168" loading="lazy"><figcaption>動画に付けた 2 つのメモ。1 つは変更の依頼、もう 1 つは「このままにする」という印です。画面は英語です。</figcaption></figure>
+  </div>
+</section>
+
+<section id="pictures" class="tint">
+  <div class="wrap">
+    <h2>手持ちの画像を使う</h2>
+    <p class="lead">スクリーンショット、写真、イラスト、ロゴを追加できます。Claude がどう使うかは、画像ごとに選べます。</p>
+    <div class="pair">
+      <div><h3>Reference（参考）</h3><p>Claude が画像を見て、動画の色や光に合わせて描き直します。</p></div>
+      <figure><img src="../media/boat-drawing.jpg" alt="赤い帆と青い帆のヨットと黄色い太陽を描いた、子どもの絵のようなイラスト。" width="1000" height="562" loading="lazy"><figcaption>追加したイラスト</figcaption></figure>
+      <figure><img src="../media/boat-film.jpg" alt="動画の中の同じヨット。夜の海にネオンの線で描かれ、水面に映っている。" width="1200" height="675" loading="lazy"><figcaption>動画の静止画</figcaption></figure>
+    </div>
+    <div class="pair">
+      <div><h3>Prop（小道具）</h3><p>画像がそのまま動画に登場します。ロゴなど、正確に見せたいものに使います。</p></div>
+      <figure><div class="logo"><img src="../media/logo.png" alt="架空のヨットクラブ「Little Harbour」のロゴ。" width="1200" height="360" loading="lazy"></div><figcaption>追加したロゴ</figcaption></figure>
+      <figure><img src="../media/logo-film.jpg" alt="動画の中の同じロゴ。形は変わらず、水面の上で青く光る枠に入っている。字幕は「Come and sail with us」。" width="1200" height="675" loading="lazy"><figcaption>動画の静止画</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="get">
+  <div class="wrap">
+    <div class="get">
+      <div>
+        <h2>Mac で使う</h2>
+        <p class="lead">Finite Timeline は、ウェブサイトではなく、ご自分の Mac で動きます。Mac で Claude Code を開き、次の文を貼り付けてください。</p>
+        <div class="prompt"><code id="prompt" lang="en">Clone https://github.com/paladyne-io/finitetimeline into ~/finitetimeline, then read .claude/skills/setup/SKILL.md in it and follow it to set up Finite Timeline on this computer.</code><button class="button" type="button" id="copy">コピー</button></div>
+        <p>Claude が必要なものを調べ、確認してからインストールします。終わるとブラウザでアプリが開き、デモを試したり、新しい動画を作ったりできます。</p>
+        <p><a href="https://github.com/paladyne-io/finitetimeline#without-claude">Claude を使わずにセットアップする（英語）</a></p>
+      </div>
+      <div class="needs">
+        <h3>必要なもの</h3>
+        <ul>
+          <li>Apple シリコン搭載の Mac と macOS 15 以降。</li>
+          <li>Claude Code とご自分の Claude アカウント。動画の作成は Claude のプランの使用量に含まれます。</li>
+          <li>約 1 GB の空き容量。</li>
+          <li>新しいバージョンの Safari、Chrome、Edge、Firefox のいずれか。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="warning"><h3>開発初期のソフトウェアです</h3><p>Finite Timeline は、動画の描画に Bloodshot を使っています。Bloodshot は、Blood という新しい言語で書かれた映像制作ソフトです。どちらも他社が開発していて、頻繁に変わります。セットアップでは動作を確認したバージョンをインストールするため、ご自分で更新しないでください。重要な仕事や締め切りのある仕事には、まだ使わないでください。</p></div>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="wrap">
+    <h2>知っておいていただきたいこと</h2>
+    <dl class="list">
+      <div><dt>字幕は自分で編集</dt><dd>字幕をクリックすると文字を変更でき、ドラッグすると移動できます。AI は使いません。</dd></div>
+      <div><dt>元に戻す</dt><dd>変更が気に入らないときは、ボタン 1 つで前の状態に戻せます。</dd></div>
+      <div><dt>音楽</dt><dd>手持ちのファイルを使うか、Claude に作曲を頼めます。</dd></div>
+      <div><dt>書き出しには時間がかかります</dt><dd>短い動画なら数秒のこともあります。3D のシーンがある 40 秒の動画では 40 分かかりました。2 回目からは、変更したシーンだけを書き出せます。</dd></div>
+      <div><dt>ファイルについて</dt><dd>動画は Mac に保存されます。Claude が変更するときは、メモ、画像、静止画の一部、動画のコードが、ご自分のアカウントで Anthropic に送信されます。</dd></div>
+      <div><dt>まだできないこと</dt><dd>動画は 3 分まで、横長のみです。シーンを追加できるのは最後だけです。動画ファイルは追加できません。画面は英語のみです。</dd></div>
+    </dl>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>日本の <a href="https://paladyne.co.jp/">Paladyne</a> が開発しています。画像の作成には、姉妹アプリの <a href="https://finitecanvas.com">Finite Canvas</a> をご覧ください。</p>
+    <p>Finite Timeline は独立したプロジェクトです。<a href="https://github.com/anomalyco/bloodshot">Bloodshot</a>、<a href="https://github.com/anomalyco/blood">Blood</a>、Anthropic とは関係ありません。</p>
+  </div>
+</footer>
+</body>
+</html>

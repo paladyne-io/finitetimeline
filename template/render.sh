@@ -27,6 +27,7 @@ fi
 
 if [ -f "$FILM/music.wav" ]; then export FILM_MUSIC="$FILM/music.wav"; fi
 export BLOODSHOT_DENOISE="${BLOODSHOT_DENOISE:-oidn}"
+export FILM_PICTURES="$FILM/pictures"
 cd "$BLOODSHOT"
 [ -n "$ALREADY_BUILT" ] || ./scripts/bloodshot build "$NAME"
 

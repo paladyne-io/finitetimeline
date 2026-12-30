@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>finiteTimeline</title>
+<title>Finite Timeline</title>
 <script src="/check.js"></script>
+<script src="/pictures.js"></script>
 <style>
   /* Neutral greys, so the page does not tint how the film's colours look. */
   :root {
@@ -118,6 +119,22 @@
   dialog input[type=number] { width: 8em; }
   dialog label.title { display: block; margin: 8px 0 0; }
 
+  .use { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .use label { position: relative; display: block; margin: 0; padding: 4px 11px; font-size: 14px; color: var(--quiet); cursor: pointer; }
+  .use label:has(:checked) { background: var(--play); color: #08131c; font-weight: 600; }
+  .use label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -3px; }
+  .use input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  #attached:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+  #attached img, #pictures img { width: 72px; height: 48px; object-fit: contain; background: #0006; border-radius: 4px; }
+  #attached b { flex: 1 1 90px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  #attach input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #attach { padding: 7px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
+  #attach:has(:focus-visible) { outline: 2px solid var(--play); outline-offset: 2px; }
+  #attach[hidden] { display: none; }
+  #pictures { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #pictures summary { color: var(--quiet); cursor: pointer; }
+  #pictures ol { list-style: none; margin: 8px 0 0; padding: 0; }
+  #pictures li { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; overflow-wrap: anywhere; }
   #assist { margin-top: 12px; }
   #assist p { margin: 0; overflow-wrap: anywhere; }
   #assist p.bad { color: var(--bad); }
@@ -141,7 +158,7 @@
 </style>
 </head>
 <body>
-<p id="stopped" role="alert" hidden>finiteTimeline has stopped, so nothing can be saved. Start it again, and this page carries on by itself.</p>
+<p id="stopped" role="alert" hidden>Finite Timeline has stopped, so nothing can be saved. Start it again, and this page carries on by itself.</p>
 <main>
   <section aria-label="Film">
     <div id="top">
@@ -192,8 +209,10 @@
         <label><input type="radio" name="kind" value="change" checked> Change this</label>
         <label><input type="radio" name="kind" value="keep"> Keep this</label>
         <label><input type="checkbox" id="whole"> <span>Applies to the whole scene</span></label>
+        <label id="attach" hidden><input type="file" id="picture" accept="image/*,.heic,.heif"> Attach a picture</label>
         <button id="save">Save note</button>
       </div>
+      <div id="attached" hidden></div>
       <p id="message" role="status" class="quiet"></p>
     </form>
   </section>
@@ -212,6 +231,7 @@
     <div id="ideas" class="acts" hidden></div>
     <ol id="notes"></ol>
     <details id="finished" hidden><summary></summary><ol id="done-notes"></ol></details>
+    <details id="pictures" hidden><summary></summary><ol></ol></details>
   </section>
 </main>
 
@@ -277,10 +297,10 @@ async function api(path, body) {
   let res;
   try {
     res = await fetch('/api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw Object.assign(new Error('finiteTimeline is not running. Start it again, then retry.'), { offline: true }); }
+  } catch { throw Object.assign(new Error('Finite Timeline is not running. Start it again, then retry.'), { offline: true }); }
   const data = await res.json();
   if (data.closed) {
-    // Either finiteTimeline was started again, or another tab went back to the welcome page.
+    // Either Finite Timeline was started again, or another tab went back to the welcome page.
     if (!$('stopped').hidden && film?.id) await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: film.id }) });
     location.reload();
   }
@@ -309,11 +329,12 @@ async function refresh() {
     $('stage').style.aspectRatio = `${film.width} / ${film.height}`;
     $('name').textContent = film.title;
     $('home').hidden = !film.studio;
-    document.title = film.title + ', finiteTimeline';
+    document.title = film.title + ', Finite Timeline';
   }
   if (differs('scenes') || differs('version')) drawScenes();
   if (differs('titles')) drawCaptions();
   if (differs('notes')) drawNotes();
+  if (differs('pictures')) drawPictures();
   if (differs('assistant') || differs('notes') || differs('render')) drawAssistant();
   if (!old || differs('assistant') || differs('render') || differs('version') || differs('scenes') || differs('notes') || differs('can_preview')) drawRender();
   tick();
@@ -513,7 +534,7 @@ function drawRender() {
   // With no value the bar shows that work is going on, but not how much.
   if (busy && r.step === 'render') $('bar').value = r.percent; else $('bar').removeAttribute('value');
   $('render-text').className = busy ? 'busy' : r.state === 'done' ? 'ready' : '';
-  document.title = (busy ? r.step === 'render' ? r.percent + '% ' : 'Rendering ' : '') + film.title + ', finiteTimeline';
+  document.title = (busy ? r.step === 'render' ? r.percent + '% ' : 'Rendering ' : '') + film.title + ', Finite Timeline';
   drawProgress();
   $('progress').className = r.state === 'failed' ? 'bad' : '';
   const sec = r.percent > 4 ? r.seconds * (100 - r.percent) / r.percent : 0;
@@ -581,6 +602,7 @@ function drawNotes() {
     jump.append(meta, el('span', 'text', n.text));
     jump.onclick = () => seek((n.frame + .5) / film.fps);
     li.append(jump);
+    if (n.picture) li.append(el('p', 'answer', `Picture: ${n.picture}`));
     if (n.reply) li.append(el('p', 'answer', 'Reply: ' + n.reply));
     const acts = el('div', 'acts');
     const flip = el('button', '', done ? 'Reopen' : 'Mark done'); flip.type = 'button';
@@ -613,6 +635,46 @@ function drawNotes() {
     return b;
   }));
 }
+
+/* The pictures the film has, for Claude to use. */
+function drawPictures() {
+  $('attach').hidden = !film.studio;
+  $('pictures').hidden = !film.pictures.length;
+  $('pictures').firstChild.textContent = `Pictures, ${film.pictures.length}`;
+  $('pictures').lastChild.replaceChildren(...film.pictures.map(p => {
+    const li = el('li'), img = el('img'), words = el('span'), gone = el('button', '', 'Remove');
+    img.src = '/picture/' + p.file; img.alt = '';
+    words.append(p.file, el('span', 'meta', (p.use === 'prop' ? 'Prop' : 'Reference') + (p.about ? `: ${p.about}` : '')));
+    gone.type = 'button';
+    gone.setAttribute('aria-label', `Remove ${p.file}`);
+    gone.onclick = () => run(async () => { await api('remove-picture', { file: p.file }); say(`${p.file} removed.`); });
+    li.append(img, words, gone);
+    return li;
+  }));
+}
+
+/* A picture chosen for the note that is being written. */
+let attached = null;
+function attach(item) {
+  attached = item;
+  $('attached').hidden = !item;
+  if (!item) return $('attached').replaceChildren();
+  const img = el('img'), name = el('b', '', item.name), gone = el('button', '', 'Remove');
+  img.src = item.url; img.alt = ''; name.title = item.name;
+  gone.type = 'button';
+  gone.onclick = () => attach(null);
+  $('attached').replaceChildren(img, name, useSwitch(item), gone, el('span', 'quiet', 'Reference: Claude draws its own version in the style of the film. Prop: the picture itself appears.'));
+}
+$('picture').onchange = async () => {
+  const file = $('picture').files[0];
+  $('picture').value = '';
+  if (!file) return;
+  say('Reading the picture…');
+  $('save').disabled = true;
+  try { attach(await sendPicture(file)); say('Type what Claude should do with it. The picture is sent to Claude when you ask for the changes.'); }
+  catch (e) { say(e instanceof TypeError ? 'Finite Timeline is not running. Start it again, then retry.' : e.message, true); }
+  $('save').disabled = false;
+};
 
 async function run(job) {
   try { await job(); await refresh(); } catch (e) { say(e.message, true); }
@@ -820,7 +882,13 @@ $('form').onsubmit = e => {
   const text = $('text').value.trim();
   if (!text) { say('Type what you want first.', true); $('text').focus(); return; }
   run(async () => {
-    const note = await api('add', { text, kind: new FormData($('form')).get('kind'), scope: $('whole').checked ? 'scene' : 'moment', t: video.currentTime, spot });
+    let picture;
+    if (attached) {
+      const { url, ...item } = attached;
+      picture = (await api('add-picture', item)).file;
+      attach(null);
+    }
+    const note = await api('add', { text, picture, kind: new FormData($('form')).get('kind'), scope: $('whole').checked ? 'scene' : 'moment', t: video.currentTime, spot });
     $('form').reset(); $('form').onchange(); spot = null;
     say(`Note ${note.id} saved.${assisting() ? ' Claude is already working on the earlier notes, so this one waits for the next changes.' : ''}`);
   });

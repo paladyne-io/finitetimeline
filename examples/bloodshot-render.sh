@@ -1,5 +1,5 @@
 #!/bin/sh
-# Renders a Bloodshot film for finiteTimeline. Copy this file, set the four values below,
+# Renders a Bloodshot film for Finite Timeline. Copy this file, set the four values below,
 # and start the page with --render pointing at your copy.
 #
 # It is called as: SCRIPT WHAT FIRST END OUT

@@ -1,4 +1,4 @@
-/// A new film made with finiteTimeline. Each scene is a place holder in the film's colours,
+/// A new film made with Finite Timeline. Each scene is a place holder in the film's colours,
 /// until it is written. render.sh copies this folder into Bloodshot and renders it.
 namespace bloodshot.your_film
 
@@ -55,7 +55,7 @@ priv fn film() -> bloodshot.Scene<Film> needs { std.sys.Fs, std.sys.Env, bloodsh
     let music = std.sys.Env.var("FILM_MUSIC") ?? ""
     let audio: Vec<bloodshot.AudioClip> = if music.len == 0 { [] } else { [bloodshot.AudioClip.single(music)] }
     bloodshot.Scene<Film> {
-        title: "finiteTimeline film", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("captions.json")?, backdrop }, shaders: move bank
+        title: "Finite Timeline film", duration_ns: bloodshot.ms(FILM_MS), rig: Film { captions: load_captions("captions.json")?, backdrop }, shaders: move bank
         spec: bloodshot.CanvasSpec { deep: true, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?
         audio: move audio
     }

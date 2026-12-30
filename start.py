@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks what finiteTimeline needs, offers to install or update it, and opens the welcome page.
+"""Checks what Finite Timeline needs, offers to install or update it, and opens the welcome page.
 
 Start it with ./start.command, which finds a suitable Python first.
 """
@@ -23,12 +23,12 @@ import studio
 
 MAC = sys.platform == "darwin"
 SOURCE = "https://github.com/anomalyco/bloodshot.git"
-# The Bloodshot version finiteTimeline is developed and tested with. Bloodshot has no numbered releases, so this is a commit.
+# The Bloodshot version Finite Timeline is developed and tested with. Bloodshot has no numbered releases, so this is a commit.
 # Before changing it, render the demo and a new movie with the new version.
 TESTED, TESTED_DATE = "0d3bc83e672e6f339665e9eed7bf8fc44d911255", "28 December 2026"
-CAUTION = (f"Do not update Bloodshot yourself. This version of finiteTimeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. "
-           "Bloodshot changes quickly, and another version is likely to break finiteTimeline and films you have made. "
-           "A later version of finiteTimeline will be able to update it for you.")
+CAUTION = (f"Do not update Bloodshot yourself. This version of Finite Timeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. "
+           "Bloodshot changes quickly, and another version is likely to break Finite Timeline and films you have made. "
+           "A later version of Finite Timeline will be able to update it for you.")
 
 
 def out(*command, timeout=60, **more):
@@ -85,7 +85,7 @@ def check_bloodshot(updates):
     folder = studio.find_bloodshot()
     if not folder and not MAC:
         return {**item, "state": "unsupported", "note": "Bloodshot also runs on Linux, but the films made here are drawn with Metal, Apple's graphics language. "
-                "So finiteTimeline only supports rendering on a Mac."}
+                "So Finite Timeline only supports rendering on a Mac."}
     if not folder:
         room = shutil.disk_usage(Path.home()).free / 1e9
         return {**item, "state": "missing", "fix": f"git clone {SOURCE} ~/bloodshot && cd ~/bloodshot && git checkout --quiet {TESTED} && ./scripts/bloodshot setup" if room > 3 else None,
@@ -99,7 +99,7 @@ def check_bloodshot(updates):
         return {**item, "state": "missing", "detail": f"{folder}, not set up yet", "fix": fix, "note": CAUTION}
     if switch:
         return {**item, "state": "untested", "detail": f"{folder}, version {now[:7]}", "fix": fix,
-                "note": f"finiteTimeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. Yours is another version, so rendering may fail. "
+                "note": f"Finite Timeline was developed with Bloodshot {TESTED[:7]}, of {TESTED_DATE}. Yours is another version, so rendering may fail. "
                         "The command changes your copy to the tested version. Films you made with your version may then need fixing."}
     return {**item, "state": "ok", "detail": f"{folder}, version {now[:7]}" if now else str(folder), "note": CAUTION}
 
@@ -203,7 +203,7 @@ def choose_browser():
 
 
 def running(port):
-    """What the copy of finiteTimeline on this port says about itself, or None if it is something else."""
+    """What the copy of Finite Timeline on this port says about itself, or None if it is something else."""
     try:
         with urllib.request.urlopen(f"http://localhost:{port}/api/studio", timeout=2) as r:
             return json.load(r).get("program")
@@ -237,13 +237,13 @@ def launch(port, browser, quiet):
             break
         other = running(number)
         if not other or other["folder"] != str(studio.HERE):
-            continue  # another program, or finiteTimeline in another folder
+            continue  # another program, or Finite Timeline in another folder
         if other["version"] != studio.VERSION:
             if not other["busy"] and (server := replace(number)):
                 print("An older version was still running. It has been stopped, and this one takes its place.")
                 break
-            print("An older version is still running, because it is working on a film. When that is done, start finiteTimeline again.")
-        print(f"finiteTimeline is already running at http://localhost:{number}")
+            print("An older version is still running, because it is working on a film. When that is done, start Finite Timeline again.")
+        print(f"Finite Timeline is already running at http://localhost:{number}")
         if not quiet:
             ft.show(f"http://localhost:{number}", browser)
         return
@@ -251,7 +251,7 @@ def launch(port, browser, quiet):
         sys.exit("No free port was found. Close some other programs and try again.")
     ft.Handler.studio = studio.Studio()
     print(f"""
-finiteTimeline is running at http://localhost:{number}
+Finite Timeline is running at http://localhost:{number}
 
   This window is the small program behind the page. It reads and saves your
   films, and starts the renders. Keep it open while you work. Only this
@@ -264,7 +264,7 @@ finiteTimeline is running at http://localhost:{number}
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="start.command", description="Sets up and starts finiteTimeline.")
+    ap = argparse.ArgumentParser(prog="start.command", description="Sets up and starts Finite Timeline.")
     ap.add_argument("--setup", action="store_true", help="check everything again, and offer installs and updates")
     ap.add_argument("--check", action="store_true", help="only report what is installed")
     ap.add_argument("--json", action="store_true", help="with --check, report as JSON")
@@ -285,7 +285,7 @@ def main():
         return
     first = "checked" not in studio.settings()
     if (first or args.setup) and sys.stdin.isatty():
-        print("Welcome to finiteTimeline.\n\nChecking what is installed. This can take half a minute.\n" if first else "Checking what is installed.\n", flush=True)
+        print("Welcome to Finite Timeline.\n\nChecking what is installed. This can take half a minute.\n" if first else "Checking what is installed.\n", flush=True)
         items = check()
         report(items)
         if summary(items):
@@ -297,7 +297,7 @@ def main():
     missing = [t for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
     if missing:
         item = check_ffmpeg(False)
-        sys.exit(f"\nffmpeg is needed before finiteTimeline can start. {item['note'] or 'Run: ' + item['fix']}")
+        sys.exit(f"\nffmpeg is needed before Finite Timeline can start. {item['note'] or 'Run: ' + item['fix']}")
     launch(args.port, studio.settings().get("browser"), args.no_open)
 
 

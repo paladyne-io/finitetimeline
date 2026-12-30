@@ -1,4 +1,4 @@
-/// The picture for the finiteTimeline demo: neon numbers over a bay at dawn, drawn by one shader.
+/// The picture for the Finite Timeline demo: neon numbers over a bay at dawn, drawn by one shader.
 namespace bloodshot.finitetimeline_demo
 
 pub const DAWN_MSL: str = "

@@ -470,8 +470,45 @@ with tempfile.TemporaryDirectory() as folder:
     source = (home / "code/main.blood").read_text() + (home / "code/shaders.blood").read_text()
     assert "FILM_MS: u64 = 2500" in source and "[u64; 2] = [0, 1000]" in source and "@" not in source and "bud" not in source
 
+    # Pictures are checked, stored under plain names, and served only when the film has them.
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=64x40", "-frames:v", "1", folder / "red.png")
+    red = (folder / "red.png").read_bytes()
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=2000x40", "-frames:v", "1", folder / "wide.png")
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=64x40", "-frames:v", "1", folder / "red.jpg")
+    def picture(data):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(base + "/api/picture", data, raw)))["picture"]
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+    for junk in (b"", b"not a picture", red[:len(red) // 2], (folder / "wide.png").read_bytes(), (folder / "red.jpg").read_bytes()):
+        assert picture(junk) is None
+    prop = {"picture": picture(red), "name": "../../My Screen.PNG", "use": "prop", "about": "The app"}
+    for bad in ({"use": "show"}, {"picture": "../x"}, {"picture": None}, {"about": "x" * 501}):
+        assert post("/api/open", {"id": "spring"})[0] == 200 and post("/api/add-picture", {**prop, **bad})[0] == 400, bad
+        assert post("/api/create", {**wish, "pictures": [{**prop, **bad}]})[0] == 400, bad
+    assert post("/api/open", {"id": "spring"})[0] == 200
+    assert json.loads(post("/api/add-picture", prop)[1])["file"] == "my-screen.png"
+    assert json.loads(post("/api/add-picture", {**prop, "name": "\u6625.png", "use": "reference"})[1])["file"] == "picture.png"
+    assert json.loads(post("/api/add-picture", prop)[1])["file"] == "my-screen-2.png"
+    assert call(base + "/picture/my-screen.png")[1] == red == (home / "pictures/my-screen.png").read_bytes()
+    for path in ("../music.wav", "..%2Fmusic.wav", "nothing.png"):
+        assert call(base + "/picture/" + path)[0] == 404, path
+    note = {"text": "Use it", "kind": "change", "scope": "moment", "t": 0}
+    assert json.loads(post("/api/add", {**note, "picture": "my-screen.png"})[1])["picture"] == "my-screen.png"
+    assert "picture" not in json.loads(post("/api/add", {**note, "picture": "nothing.png"})[1])
+    # One that the code shows cannot be removed, because the film would not render.
+    main = home / "code/main.blood"
+    source = main.read_text()
+    main.write_text(source + '// "/my-screen.png"')
+    assert post("/api/remove-picture", {"file": "my-screen.png"})[0] == 400 and post("/api/remove-picture", {"file": "../music.wav"})[0] == 400
+    main.write_text(source)
+    assert post("/api/remove-picture", {"file": "my-screen.png"})[0] == 200 and not (home / "pictures/my-screen.png").exists()
+    seen = json.loads(call(base + "/api/review")[1])
+    assert [p["file"] for p in seen["pictures"]] == ["picture.png", "my-screen-2.png"] and not any("picture" in n for n in seen["notes"])
+
     # A second film with the same title does not touch the first. Finished films get the film's name.
-    assert json.loads(post("/api/create", {**wish, "sound": "none"})[1])["id"] == "spring_2"
+    assert json.loads(post("/api/create", {**wish, "sound": "none", "pictures": [prop]})[1])["id"] == "spring_2"
+    assert (studio.FILMS / "spring_2/pictures/my-screen.png").read_bytes() == red and json.loads(call(base + "/api/review")[1])["pictures"][0]["use"] == "prop"
     assert finitetimeline.Render(H.review, studio.HERE / "template/render.sh").output()["name"] == "spring_2.mp4"
 
     # A scene added at the end makes the film, its code, its captions and its brief longer. Removing it puts them back.

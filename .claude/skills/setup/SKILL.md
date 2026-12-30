@@ -1,9 +1,9 @@
 ---
 name: setup
-description: Set up finiteTimeline on this computer, or repair and update an existing setup. Use when the person asks to install, set up, start or update finiteTimeline, or says that rendering or "Make these changes" is not available.
+description: Set up Finite Timeline on this computer, or repair and update an existing setup. Use when the person asks to install, set up, start or update Finite Timeline, or says that rendering or "Make these changes" is not available.
 ---
 
-# Set up finiteTimeline
+# Set up Finite Timeline
 
 The person may never have used Terminal. Use plain words, do one thing at a time, and say how long
 each step takes. Work in the folder that holds `start.command`.
@@ -23,10 +23,10 @@ installed. If there are updates, name them and ask one question: leave them for 
 or go through them. Unless they want the updates, skip step 3. Still do steps 4 and 5, so that the
 person sees the welcome page.
 
-**Never update Bloodshot, and never suggest it.** This version of finiteTimeline was developed with one
+**Never update Bloodshot, and never suggest it.** This version of Finite Timeline was developed with one
 version of Bloodshot, which `TESTED` in `start.py` names. Bloodshot changes quickly, and another version is
-likely to break finiteTimeline and the person's films. Tell them this in every setup, with the version
-from the `note`, and add that a later version of finiteTimeline will be able to update it. Do not run
+likely to break Finite Timeline and the person's films. Tell them this in every setup, with the version
+from the `note`, and add that a later version of Finite Timeline will be able to update it. Do not run
 `git pull` in the Bloodshot folder, even if it says that it is behind.
 
 ## 2. Explain
@@ -35,7 +35,7 @@ Show a short table: what is installed, what is missing or old, and what the pers
 without it. Only ffmpeg is required. Bloodshot is needed to render, and Claude Code to have films
 written and changed.
 
-Explain the server in two or three sentences. finiteTimeline is a page in the browser and a small
+Explain the server in two or three sentences. Finite Timeline is a page in the browser and a small
 program behind it, which reads the films and starts the renders. The program runs in a Terminal
 window on this computer, and only this computer can reach it. There is nothing to rent, host or
 sign up for. Films stay on the computer. When Claude makes changes, the notes, some stills and the

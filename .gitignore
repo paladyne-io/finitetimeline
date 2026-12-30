@@ -13,3 +13,4 @@ __pycache__/
 
 # This computer's own choices, made by start.command.
 /settings.json
+!docs/media/*.mp4

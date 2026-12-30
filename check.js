@@ -23,7 +23,7 @@
     box.id = 'browser-warning';
     box.setAttribute('role', 'alert');
     box.style.cssText = 'padding:16px 20px;background:#4a2f00;color:#fff;font:16px/1.45 system-ui,sans-serif;border-bottom:1px solid #f5b83d';
-    title.textContent = 'This browser will not work well with finiteTimeline';
+    title.textContent = 'This browser will not work well with Finite Timeline';
     text.textContent = 'It cannot ' + bad.join(', or ') + '. Please switch to a recent version of Safari, Chrome, Edge or Firefox.';
     text.style.margin = row.style.margin = '6px 0 0';
     function button(label, act) {

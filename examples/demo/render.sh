@@ -30,6 +30,7 @@ if [ -z "$ALREADY_BUILT" ]; then  # set for the second and later calls of one re
   rm -r "$WORK"
 fi
 
+export FILM_PICTURES="$HERE/../pictures"
 cd "$BLOODSHOT"
 [ -n "$ALREADY_BUILT" ] || ./scripts/bloodshot build finitetimeline_demo
 

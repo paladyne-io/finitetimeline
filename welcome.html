@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>finiteTimeline</title>
+<title>Finite Timeline</title>
 <script src="/check.js"></script>
+<script src="/pictures.js"></script>
 <style>
   :root {
     color-scheme: dark;
@@ -75,6 +76,16 @@
   #sounds label { display: block; padding: 4px 0; cursor: pointer; }
   #sounds input[type=radio] { width: 17px; height: 17px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: var(--play); }
   #file { margin: 4px 0 4px 25px; }
+  .use { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .use label { position: relative; display: block; margin: 0; padding: 4px 11px; font-size: 14px; color: var(--quiet); cursor: pointer; }
+  .use label:has(:checked) { background: var(--play); color: #08131c; font-weight: 600; }
+  .use label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -3px; }
+  .use input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  #props { list-style: none; margin: 12px 0 0; padding: 0; }
+  #props li { display: grid; grid-template-columns: 112px 1fr; gap: 8px 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+  #props img { width: 112px; height: 76px; object-fit: contain; background: #0006; border-radius: 4px; }
+  #props .row > b { flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  #props input[type=text] { margin-top: 8px; }
   .error { color: var(--bad); min-height: 24px; margin: 12px 0; }
   .busy::before { content: ""; display: inline-block; width: .85em; height: .85em; margin-right: .55em; vertical-align: -.08em; border: 2px solid #0004; border-top-color: currentColor; border-radius: 50%; animation: turn .9s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
@@ -83,7 +94,7 @@
 </head>
 <body>
 <main id="home" hidden>
-  <h1 id="hello">Welcome to finiteTimeline</h1>
+  <h1 id="hello">Welcome to Finite Timeline</h1>
   <p class="quiet">Make a film by describing it. Then point at anything you want to change.</p>
   <div id="choices" class="cards">
     <button type="button" class="card" id="demo"><span class="picture" style="background-image:url(/cover/demo)"></span><span class="words"><b>Try the demo</b><span class="quiet">An 11 second film to play with. You can't break it.</span></span></button>
@@ -97,7 +108,7 @@
   </section>
   <h2>What works on this computer</h2>
   <ul id="can"></ul>
-  <p id="setup" hidden>To add what is missing, stop finiteTimeline in its Terminal window with Ctrl + C, and run <code id="command"></code></p>
+  <p id="setup" hidden>To add what is missing, stop Finite Timeline in its Terminal window with Ctrl + C, and run <code id="command"></code></p>
   <p class="quiet">A small program in a Terminal window runs this page. Keep that window open while you work. Your films stay on this computer. When Claude makes changes, your notes, some stills and the film's code are sent to Anthropic.</p>
 </main>
 
@@ -110,7 +121,7 @@
     <div class="field">
       <label class="title" for="about">What is it about?</label>
       <textarea id="about" maxlength="2500" rows="4" placeholder="For example: a birthday greeting for my sister, who loves sailing. It should feel warm and a little funny." aria-describedby="about-help"></textarea>
-      <p id="about-help" class="quiet" style="margin:6px 0 0">Claude only knows what you write on this page. It cannot see your files, screenshots or a website, so describe what should be in the picture.</p>
+      <p id="about-help" class="quiet" style="margin:6px 0 0">Claude only knows what you write on this page and the pictures you add below. It cannot see your files or a website.</p>
     </div>
     <fieldset id="starts"><legend>Start from</legend><div class="row" id="templates"></div></fieldset>
     <fieldset>
@@ -126,6 +137,13 @@
       <div id="plan" role="tablist" aria-label="Scenes"></div>
       <div id="card" role="tabpanel" aria-labelledby="tab-now"></div>
       <button type="button" id="more">Add a scene</button>
+    </fieldset>
+    <fieldset>
+      <legend>Pictures</legend>
+      <p class="quiet" style="margin:0 0 10px">Add screenshots, photos, drawings or a logo for Claude to use. With <b>Reference</b>, Claude draws its own version in the style of the film. With <b>Prop</b>, the picture itself appears in the film.</p>
+      <input type="file" id="pictures" accept="image/*,.heic,.heif" multiple aria-label="Add pictures" aria-describedby="pictures-text">
+      <p id="pictures-text" class="quiet" role="status" style="margin:8px 0 0">Use pictures that you have the right to use. They are sent to Claude when it makes the film, so leave out anything private.</p>
+      <ol id="props"></ol>
     </fieldset>
     <fieldset id="sounds">
       <legend>Music</legend>
@@ -150,12 +168,12 @@ const TEMPLATES = {
   'Announcement': [['Question', 'Something small and curious that makes people look', 'Something new is coming', 4], ['Reveal', 'The big moment: show what it is', 'Write its name here', 6], ['What it does', 'Show the one thing people should remember', 'Say it in a few words', 6], ['Ending', 'A clean ending', 'Where to find it', 4]],
   'Short story': [['Beginning', 'Show the place and who is in it', '', 6], ['Something happens', 'A change that starts the story', '', 6], ['The turn', 'The most exciting moment', '', 6], ['Ending', 'Calm again, but different', 'The end', 5]],
 };
-let studio = null, scenes = [], music = null, sending = false;
+let studio = null, scenes = [], music = null, pictures = [], sending = false;
 
 async function api(path, body) {
   let res;
   try { res = await fetch('/api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-  catch { throw new Error('finiteTimeline has stopped. Start it again with start.command, then retry.'); }
+  catch { throw new Error('Finite Timeline has stopped. Start it again with start.command, then retry.'); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
   return data;
@@ -170,7 +188,7 @@ function openFilm(id) {
 
 function drawHome() {
   const { films, render, claude, mac } = studio;
-  if (films.length || studio.demo_used) $('hello').textContent = 'finiteTimeline';
+  if (films.length || studio.demo_used) $('hello').textContent = 'Finite Timeline';
   $('mine').hidden = !films.length;
   $('folder').textContent = studio.folder;
   $('films').replaceChildren(...films.map(f => {
@@ -310,7 +328,7 @@ function drawForm() {
 function show() {
   const make = location.hash === '#new';
   $('home').hidden = make; $('make').hidden = !make;
-  document.title = make ? 'New movie, finiteTimeline' : 'finiteTimeline';
+  document.title = make ? 'New movie, Finite Timeline' : 'Finite Timeline';
   scrollTo(0, 0);
   if (make) $('title').focus();
 }
@@ -325,6 +343,39 @@ $('total').onchange = () => {
   $('total').value = total();
 };
 $('form').oninput = e => { if (!e.target.closest('#card')) { $('file').hidden = $('form').sound.value !== 'file'; if (e.target.id !== 'total') drawPlan(); save(); } };
+
+function drawPictures() {
+  $('props').replaceChildren(...pictures.map((p, i) => {
+    const li = el('li'), img = el('img'), side = el('div'), row = el('div', 'row'), about = el('input'), gone = el('button', '', 'Remove');
+    img.src = p.url; img.alt = '';
+    Object.assign(about, { type: 'text', maxLength: 500, value: p.about, placeholder: 'What is it, and which scene is it for?', oninput: () => { p.about = about.value; } });
+    about.setAttribute('aria-label', `About ${p.name}`);
+    gone.type = 'button';
+    gone.setAttribute('aria-label', `Remove ${p.name}`);
+    gone.onclick = () => { pictures.splice(i, 1); drawPictures(); };
+    const name = el('b', '', p.name);
+    name.title = p.name;
+    row.append(name, useSwitch(p), gone);
+    side.append(row, about);
+    li.append(img, side);
+    return li;
+  }));
+}
+
+$('pictures').onchange = async () => {
+  const files = [...$('pictures').files], wrong = [];
+  const room = 20 - pictures.length;
+  if (files.length > room) wrong.push('A film can have up to 20 pictures.');
+  sending = true; $('create').disabled = true;
+  for (const f of files.slice(0, room)) {
+    $('pictures-text').textContent = `Reading ${f.name}…`;
+    try { pictures.push(await sendPicture(f)); drawPictures(); }
+    catch (e) { wrong.push(e instanceof TypeError ? 'Finite Timeline is not running. Start it again, then retry.' : e.message); }
+  }
+  $('pictures').value = '';
+  $('pictures-text').textContent = wrong.join(' ') || 'Say what each picture is, so that Claude knows where it belongs.';
+  sending = false; $('create').disabled = false;
+};
 
 $('music').onchange = async () => {
   const f = $('music').files[0];
@@ -353,7 +404,7 @@ $('form').onsubmit = async e => {
   $('error').textContent = '';
   $('create').disabled = true; $('create').className = 'main busy'; $('create').textContent = 'Making the storyboard';
   try {
-    await api('create', { title: $('title').value, about: $('about').value, look: $('look').value, theme: form.theme.value, sound: form.sound.value, music, scenes });
+    await api('create', { title: $('title').value, about: $('about').value, look: $('look').value, theme: form.theme.value, sound: form.sound.value, music, scenes, pictures: pictures.map(({ url, ...p }) => p) });
     localStorage.removeItem(DRAFT);
     location.href = '/';
     if (location.hash) location.reload();
