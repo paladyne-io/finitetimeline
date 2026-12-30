@@ -24,7 +24,7 @@ or go through them. Unless they want the updates, skip step 3. Still do steps 4 
 person sees the welcome page.
 
 **Never update Bloodshot, and never suggest it.** This version of Finite Timeline was developed with one
-version of Bloodshot, which `TESTED` in `start.py` names. Bloodshot changes quickly, and another version is
+version of Bloodshot, which `TESTED` in `app/start.py` names. Bloodshot changes quickly, and another version is
 likely to break Finite Timeline and the person's films. Tell them this in every setup, with the version
 from the `note`, and add that a later version of Finite Timeline will be able to update it. Do not run
 `git pull` in the Bloodshot folder, even if it says that it is behind.

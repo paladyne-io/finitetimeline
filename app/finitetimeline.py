@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finite Timeline: review a film in the browser and save notes that an AI assistant can act on.
 
-    python3 finitetimeline.py film.mp4 [--render SCRIPT [--code FOLDER]] [--port 8127] [--no-open]
+    python3 app/finitetimeline.py film.mp4 [--render SCRIPT [--code FOLDER]] [--port 8127] [--no-open]
 
 start.command opens the welcome page instead, where films are made and chosen (see studio.py).
 
@@ -44,7 +44,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-HERE = Path(__file__).resolve().parent
+APP = Path(__file__).resolve().parent  # this program's own files
+HERE = APP.parent  # the whole project
 LOCK = threading.Lock()
 STUDIO = threading.Lock()  # one film is opened, made or closed at a time
 
@@ -908,9 +909,9 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         try:
             if path == "/":
-                self.reply(200, (HERE / ("index.html" if self.review else "welcome.html")).read_bytes(), "text/html; charset=utf-8")
+                self.reply(200, (APP / ("index.html" if self.review else "welcome.html")).read_bytes(), "text/html; charset=utf-8")
             elif path in ("/check.js", "/pictures.js"):
-                self.reply(200, (HERE / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+                self.reply(200, (APP / path[1:]).read_bytes(), "text/javascript; charset=utf-8")
             elif path == "/api/browsers":
                 self.reply(200, browsers())
             elif path == "/api/studio" and self.studio:

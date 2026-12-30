@@ -1,4 +1,4 @@
-"""Run with: python3 test_finitetimeline.py"""
+"""Run with: python3 app/test_finitetimeline.py"""
 import json
 import os
 import shutil
@@ -577,7 +577,7 @@ assert "1 update is available" in start.summary(have("ok", "old")) and not start
 assert not start.summary(have("ok", "untested"))
 
 # Setup installs the tested version of Bloodshot, never offers a newer one, and points out any other version.
-assert start.TESTED[:7] in (finitetimeline.HERE / "README.md").read_text()
+assert start.TESTED[:7] in (finitetimeline.HERE / "docs/guide.md").read_text()
 with tempfile.TemporaryDirectory() as folder:
     folder = Path(folder).resolve()
     git = lambda *a: subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, text=True).stdout.strip()
@@ -597,14 +597,14 @@ with tempfile.TemporaryDirectory() as folder:
 with tempfile.TemporaryDirectory() as folder:
     folder, began = Path(folder).resolve(), []
     for name in ("one", "two"):
-        (folder / name).mkdir()
+        (folder / name / "app").mkdir(parents=True)
         for f in ("start.py", "studio.py", "finitetimeline.py", "welcome.html", "index.html", "check.js"):
-            shutil.copy(finitetimeline.HERE / f, folder / name)
+            shutil.copy(finitetimeline.APP / f, folder / name / "app")
     env = {**os.environ, "FINITETIMELINE_FILMS": str(folder / "films"), "FINITETIMELINE_DEMO": str(folder / "demo")}
     env.pop("FINITETIMELINE_SETTINGS", None)
 
     def begin(name):
-        began.append(subprocess.Popen([os.sys.executable, "-u", "start.py", "--no-open", "--port", "8370"], cwd=folder / name, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True))
+        began.append(subprocess.Popen([os.sys.executable, "-u", "app/start.py", "--no-open", "--port", "8370"], cwd=folder / name, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True))
         said = ""
         while "running at" not in said:
             said += began[-1].stdout.readline() or "(ended) running at"
@@ -614,7 +614,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert "8370" in begin("one")
         assert "already running at http://localhost:8370" in begin("one") and began[1].wait(10) == 0
         assert "http://localhost:8371" in begin("two")
-        with (folder / "one/studio.py").open("a") as f:
+        with (folder / "one/app/studio.py").open("a") as f:
             f.write("# changed\n")
         said = begin("one")
         assert "takes its place" in said and "http://localhost:8370" in said, said

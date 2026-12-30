@@ -24,7 +24,7 @@ fi
 
 for python in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
   if "$python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
-    exec "$python" start.py "$@"
+    exec "$python" app/start.py "$@"
   fi
 done
 echo "Finite Timeline needs Python 3.9 or later. Get it from https://www.python.org/downloads/"

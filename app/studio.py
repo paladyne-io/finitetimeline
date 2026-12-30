@@ -24,12 +24,12 @@ from pathlib import Path
 
 import finitetimeline as ft
 
-HERE = Path(__file__).resolve().parent
+HERE = ft.HERE
 FILMS = Path(os.environ.get("FINITETIMELINE_FILMS") or Path.home() / "Movies" / "finiteTimeline")
 DEMO = Path(os.environ.get("FINITETIMELINE_DEMO") or HERE / "my-demo")
 SETTINGS = Path(os.environ.get("FINITETIMELINE_SETTINGS") or HERE / "settings.json")
 # What this program was when it started. start.py compares it with the files, to see if a running copy is out of date.
-VERSION = hashlib.sha256(b"".join((HERE / f).read_bytes() for f in ("finitetimeline.py", "start.py", "studio.py"))).hexdigest()[:12]
+VERSION = hashlib.sha256(b"".join((ft.APP / f).read_bytes() for f in ("finitetimeline.py", "start.py", "studio.py"))).hexdigest()[:12]
 MUSIC_LIMIT = 300 * 1024 * 1024
 PICTURE_LIMIT = 40 * 1024 * 1024
 MOST_PICTURES = 20
